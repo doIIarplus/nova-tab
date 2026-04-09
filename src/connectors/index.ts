@@ -6,6 +6,8 @@ import { tasksConnector } from "./google-tasks/tasks-connector.js";
 import { claudeConnector } from "./claude/claude-connector.js";
 import { notionConnector } from "./notion/notion-connector.js";
 import { simplefinConnector } from "./simplefin/simplefin-connector.js";
+import { plaidConnector } from "./plaid/plaid-connector.js";
+import { plaidCostConnector } from "./plaid/plaid-cost-connector.js";
 
 export function registerAllConnectors(): void {
   connectorRegistry.register(customApiConnector);
@@ -15,4 +17,6 @@ export function registerAllConnectors(): void {
   connectorRegistry.register(claudeConnector);
   connectorRegistry.register(notionConnector);
   connectorRegistry.register(simplefinConnector);
+  connectorRegistry.register(plaidConnector);
+  connectorRegistry.register(plaidCostConnector);
 }

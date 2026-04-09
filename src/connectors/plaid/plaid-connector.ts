@@ -5,6 +5,7 @@ import type {
   StoredCredential,
   NormalizedDataSet,
 } from "@/core/types/connector.js";
+import { logPlaidCall } from "./plaid-cost-log.js";
 
 export class PlaidConnector extends BaseConnector {
   readonly manifest: ConnectorManifest = {
@@ -121,6 +122,9 @@ export class PlaidConnector extends BaseConnector {
           pending: null,
         }));
 
+        // Log balance API call cost
+        logPlaidCall("balance", credential.connectorInstanceId ?? "").catch(() => {});
+
         return {
           success: true,
           data: {
@@ -149,6 +153,9 @@ export class PlaidConnector extends BaseConnector {
           category: (tx.category ?? []).join(", "),
           pending: tx.pending ?? false,
         }));
+
+        // Log transactions API call cost
+        logPlaidCall("transactions", credential.connectorInstanceId ?? "").catch(() => {});
 
         return {
           success: true,
