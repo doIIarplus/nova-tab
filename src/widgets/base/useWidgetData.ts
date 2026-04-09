@@ -1,0 +1,77 @@
+import { useMemo } from "react";
+import { useQueries } from "@tanstack/react-query";
+import type { WidgetConfig } from "@/core/types/widget.js";
+import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
+import { executePipeline } from "@/core/pipeline/engine.js";
+import { getStoredData } from "@/stores/connector-store.js";
+
+function datasetToTable(
+  fields: Record<string, DataFieldDescriptor>,
+  records: NormalizedRecord[],
+): DataTable {
+  return { fields, rows: records };
+}
+
+export function useWidgetData(config: WidgetConfig) {
+  const queries = useQueries({
+    queries: config.dataSources.map((source) => ({
+      queryKey: ["widget-data", config.instanceId, source.connectorInstanceId],
+      queryFn: async () => {
+        const entry = await getStoredData(source.connectorInstanceId);
+        if (!entry) return null;
+        if (entry.status === "error" && entry.dataset.records.length === 0) {
+          return null;
+        }
+        return datasetToTable(entry.dataset.fields, entry.dataset.records);
+      },
+      staleTime: 60_000,
+      refetchInterval: 60_000,
+    })),
+  });
+
+  const data = useMemo<DataTable | null>(() => {
+    const tables = new Map<string, DataTable>();
+    for (let i = 0; i < config.dataSources.length; i++) {
+      const source = config.dataSources[i]!;
+      const result = queries[i]?.data;
+      if (result) {
+        const key = source.alias ?? source.connectorInstanceId;
+        tables.set(key, result);
+      }
+    }
+
+    if (tables.size === 0 && config.dataSources.length > 0) return null;
+    if (tables.size === 0) return { fields: {}, rows: [] };
+
+    try {
+      return executePipeline(tables, config.pipeline);
+    } catch (e) {
+      console.error("[useWidgetData] Pipeline error:", e);
+      return null;
+    }
+  }, [queries.map((q) => q.data), config.pipeline]);
+
+  const isLoading = queries.some((q) => q.isLoading);
+  const isError = queries.some((q) => q.isError);
+  const errors = queries
+    .filter((q) => q.error)
+    .map((q, i) => ({
+      message: q.error?.message ?? "Unknown error",
+      connectorInstanceId: config.dataSources[i]?.connectorInstanceId,
+    }));
+
+  const dataStatus = isLoading
+    ? ("loading" as const)
+    : isError
+      ? ("error" as const)
+      : ("fresh" as const);
+
+  return {
+    data,
+    dataStatus,
+    isLoading,
+    isError,
+    errors,
+    refetch: () => queries.forEach((q) => q.refetch()),
+  };
+}

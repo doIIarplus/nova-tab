@@ -1,0 +1,427 @@
+import { registerAllConnectors } from "@/connectors/index.js";
+import { connectorRegistry } from "@/core/registry/connector-registry.js";
+import { getCredential, storeCredential } from "@/core/auth/token-cache.js";
+import type { ConnectorInstanceConfig, StoredDataEntry, StoredCredential } from "@/core/types/connector.js";
+
+registerAllConnectors();
+
+const ALARM_PREFIX = "fetch:";
+const INSTANCE_STORAGE_KEY = "nova-tab-connectors";
+const DATA_PREFIX = "data:";
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "install") {
+    console.log("[Nova Tab] Extension installed");
+  }
+  scheduleAllConnectors();
+});
+
+// Also reschedule on startup (service worker can restart)
+chrome.runtime.onStartup.addListener(() => {
+  scheduleAllConnectors();
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm.name.startsWith(ALARM_PREFIX)) return;
+  const instanceId = alarm.name.slice(ALARM_PREFIX.length);
+  await executeFetch(instanceId);
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === "REFRESH_CONNECTOR" && message.instanceId) {
+    // Accept optional config in payload to avoid race condition with Zustand persist
+    executeFetch(message.instanceId as string, message.config as ConnectorInstanceConfig | undefined).then(() =>
+      sendResponse({ ok: true }),
+    );
+    return true;
+  }
+
+  if (message.type === "RESCHEDULE_CONNECTORS") {
+    scheduleAllConnectors().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message.type === "CLAIM_SIMPLEFIN_TOKEN") {
+    handleClaimSimplefinToken(message.setupToken as string).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "CREATE_CALENDAR_EVENT") {
+    handleCreateCalendarEvent(message.payload as any).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "DELETE_CALENDAR_EVENT") {
+    handleDeleteCalendarEvent(message.payload as any).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "CREATE_TASK") {
+    handleCreateTask(message.payload as any).then(sendResponse);
+    return true;
+  }
+
+  sendResponse({ ok: true });
+  return true;
+});
+
+async function getInstances(): Promise<ConnectorInstanceConfig[]> {
+  const result = await chrome.storage.sync.get(INSTANCE_STORAGE_KEY);
+  const raw = result[INSTANCE_STORAGE_KEY];
+  if (!raw) return [];
+
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return parsed.state?.instances ?? parsed.instances ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function scheduleAllConnectors() {
+  await chrome.alarms.clearAll();
+
+  const instances = await getInstances();
+
+  for (const instance of instances) {
+    if (!instance.enabled) continue;
+    if (instance.refreshIntervalMs <= 0) continue;
+
+    const periodInMinutes = Math.max(1, instance.refreshIntervalMs / 60000);
+    chrome.alarms.create(ALARM_PREFIX + instance.instanceId, {
+      periodInMinutes,
+      delayInMinutes: 0.1,
+    });
+  }
+}
+
+async function refreshGoogleToken(
+  instanceId: string,
+  scopes: string[],
+): Promise<StoredCredential | null> {
+  try {
+    return new Promise((resolve) => {
+      chrome.identity.getAuthToken({ interactive: false, scopes }, (result) => {
+        if (chrome.runtime.lastError || !result) {
+          resolve(null);
+          return;
+        }
+        const token = typeof result === "string" ? result : (result as any)?.token;
+        if (!token) {
+          resolve(null);
+          return;
+        }
+        const credential: StoredCredential = {
+          connectorInstanceId: instanceId,
+          authKind: "oauth2",
+          accessToken: token,
+        };
+        storeCredential(credential).then(() => resolve(credential));
+      });
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function getPreviousErrors(instanceId: string): Promise<number> {
+  try {
+    const key = DATA_PREFIX + instanceId;
+    const result = await chrome.storage.local.get(key);
+    const prev = result[key] as StoredDataEntry | undefined;
+    return prev?.consecutiveErrors ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function executeFetch(instanceId: string, providedConfig?: ConnectorInstanceConfig) {
+  const config = providedConfig ?? (await getInstances()).find((i) => i.instanceId === instanceId);
+  if (!config || !config.enabled) return;
+
+  const connector = connectorRegistry.getConnector(config.typeId);
+  if (!connector) return;
+
+  const credential = await getCredential(instanceId);
+  if (!credential && connector.manifest.auth.kind !== "none") {
+    console.warn(`[Nova Tab] No credential for ${instanceId}, skipping fetch`);
+    return;
+  }
+
+  const previousErrors = await getPreviousErrors(instanceId);
+
+  // Circuit breaker: skip after 5 consecutive errors (will retry on next manual refresh)
+  if (previousErrors >= 5) {
+    console.warn(`[Nova Tab] Circuit breaker: ${instanceId} has ${previousErrors} consecutive errors, skipping`);
+    return;
+  }
+
+  try {
+    let fetchResult = await connector.fetch(
+      config.options,
+      credential ?? { connectorInstanceId: instanceId, authKind: "none" },
+    );
+
+    // If AUTH_EXPIRED and it's a Google OAuth connector, try refreshing the token
+    if (
+      !fetchResult.success &&
+      fetchResult.error?.code === "AUTH_EXPIRED" &&
+      connector.manifest.auth.kind === "oauth2" &&
+      connector.manifest.auth.provider === "google"
+    ) {
+      // Revoke the old cached token so Chrome doesn't return it again
+      if (credential?.accessToken) {
+        try {
+          await new Promise<void>((resolve) => {
+            chrome.identity.removeCachedAuthToken(
+              { token: credential.accessToken! },
+              () => resolve(),
+            );
+          });
+        } catch { /* ignore */ }
+      }
+
+      const newCredential = await refreshGoogleToken(
+        instanceId,
+        connector.manifest.auth.scopes,
+      );
+
+      if (newCredential) {
+        fetchResult = await connector.fetch(config.options, newCredential);
+      }
+    }
+
+    const entry: StoredDataEntry = {
+      connectorInstanceId: instanceId,
+      dataset: {
+        ...fetchResult.data,
+        connectorInstanceId: instanceId,
+      },
+      fetchedAt: Date.now(),
+      expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
+      status: fetchResult.success ? "fresh" : "error",
+      lastError: fetchResult.error,
+      consecutiveErrors: fetchResult.success ? 0 : previousErrors + 1,
+    };
+
+    await chrome.storage.local.set({ [DATA_PREFIX + instanceId]: entry });
+  } catch (e) {
+    const entry: StoredDataEntry = {
+      connectorInstanceId: instanceId,
+      dataset: {
+        schemaVersion: 1,
+        connectorTypeId: config.typeId,
+        connectorInstanceId: instanceId,
+        fields: {},
+        records: [],
+      },
+      fetchedAt: Date.now(),
+      expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
+      status: "error",
+      lastError: {
+        code: "NETWORK_ERROR",
+        message: e instanceof Error ? e.message : "Unknown error",
+      },
+      consecutiveErrors: previousErrors + 1,
+    };
+
+    await chrome.storage.local.set({ [DATA_PREFIX + instanceId]: entry });
+  }
+}
+
+// ─── Write API helpers ─────────────────────────────────
+
+async function getGoogleToken(scopes: string[]): Promise<string | null> {
+  // Try to find an existing Google connector credential first
+  const instances = await getInstances();
+  const googleInstance = instances.find(
+    (i) => i.typeId === "google-calendar" || i.typeId === "google-tasks" || i.typeId === "gmail",
+  );
+  if (googleInstance) {
+    const cred = await getCredential(googleInstance.instanceId);
+    if (cred?.accessToken) return cred.accessToken;
+  }
+
+  // Fall back to requesting a token directly
+  return new Promise((resolve) => {
+    chrome.identity.getAuthToken({ interactive: false, scopes }, (result) => {
+      if (chrome.runtime.lastError || !result) {
+        resolve(null);
+        return;
+      }
+      const token = typeof result === "string" ? result : (result as any)?.token;
+      resolve(token || null);
+    });
+  });
+}
+
+async function handleCreateCalendarEvent(payload: {
+  calendarId?: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  startDateTime: string;
+  endDateTime: string;
+  allDay?: boolean;
+}): Promise<{ ok: boolean; data?: any; error?: string }> {
+  const token = await getGoogleToken(["https://www.googleapis.com/auth/calendar"]);
+  if (!token) return { ok: false, error: "Not authenticated with Google" };
+
+  const calendarId = payload.calendarId || "primary";
+
+  const body: Record<string, unknown> = {
+    summary: payload.summary,
+    description: payload.description || "",
+    location: payload.location || "",
+  };
+
+  if (payload.allDay) {
+    // All-day events use date (YYYY-MM-DD), not dateTime
+    body.start = { date: payload.startDateTime.split("T")[0] };
+    body.end = { date: payload.endDateTime.split("T")[0] };
+  } else {
+    body.start = { dateTime: payload.startDateTime };
+    body.end = { dateTime: payload.endDateTime };
+  }
+
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+
+    if (!res.ok) {
+      const text = await res.text();
+      return { ok: false, error: `HTTP ${res.status}: ${text}` };
+    }
+
+    const event = await res.json();
+
+    // Refresh the calendar connector so the new event appears
+    await refreshGoogleConnector("google-calendar");
+
+    return { ok: true, data: { id: event.id, htmlLink: event.htmlLink } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Network error" };
+  }
+}
+
+async function handleDeleteCalendarEvent(payload: {
+  calendarId?: string;
+  eventId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const token = await getGoogleToken(["https://www.googleapis.com/auth/calendar"]);
+  if (!token) return { ok: false, error: "Not authenticated with Google" };
+
+  const calendarId = payload.calendarId || "primary";
+
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(payload.eventId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+
+    if (!res.ok && res.status !== 204) {
+      const text = await res.text();
+      return { ok: false, error: `HTTP ${res.status}: ${text}` };
+    }
+
+    await refreshGoogleConnector("google-calendar");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Network error" };
+  }
+}
+
+async function handleCreateTask(payload: {
+  taskListId?: string;
+  title: string;
+  notes?: string;
+  due?: string;
+}): Promise<{ ok: boolean; data?: any; error?: string }> {
+  const token = await getGoogleToken(["https://www.googleapis.com/auth/tasks"]);
+  if (!token) return { ok: false, error: "Not authenticated with Google" };
+
+  const taskListId = payload.taskListId || "@default";
+
+  const body: Record<string, unknown> = {
+    title: payload.title,
+    notes: payload.notes || "",
+  };
+  if (payload.due) {
+    body.due = payload.due;
+  }
+
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+
+    if (!res.ok) {
+      const text = await res.text();
+      return { ok: false, error: `HTTP ${res.status}: ${text}` };
+    }
+
+    const task = await res.json();
+
+    await refreshGoogleConnector("google-tasks");
+    return { ok: true, data: { id: task.id } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Network error" };
+  }
+}
+
+/** Refresh the first enabled connector of a given type so UI updates immediately */
+async function refreshGoogleConnector(typeId: string) {
+  const instances = await getInstances();
+  const instance = instances.find((i) => i.typeId === typeId && i.enabled);
+  if (instance) {
+    await executeFetch(instance.instanceId, instance);
+  }
+}
+
+// ─── SimpleFIN token claim ──────────────────────────────
+
+async function handleClaimSimplefinToken(
+  setupToken: string,
+): Promise<{ ok: boolean; accessUrl?: string; error?: string }> {
+  try {
+    // Setup token is base64-encoded claim URL
+    const claimUrl = atob(setupToken.trim());
+
+    const res = await fetch(claimUrl, { method: "POST" });
+    if (!res.ok) {
+      const text = await res.text();
+      return { ok: false, error: `Claim failed: HTTP ${res.status} — ${text}` };
+    }
+
+    const accessUrl = await res.text();
+    if (!accessUrl || !accessUrl.startsWith("http")) {
+      return { ok: false, error: "Invalid response from SimpleFIN" };
+    }
+
+    return { ok: true, accessUrl: accessUrl.trim() };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Failed to claim token" };
+  }
+}
+
+export {};

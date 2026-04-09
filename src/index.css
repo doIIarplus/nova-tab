@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import "./widgets/interactive/notes-editor/editor-styles.css";
+
+@theme {
+  --color-surface-50: oklch(0.98 0.01 260);
+  --color-surface-100: oklch(0.95 0.01 260);
+  --color-surface-200: oklch(0.88 0.02 260);
+  --color-surface-300: oklch(0.78 0.02 260);
+  --color-surface-400: oklch(0.65 0.03 260);
+  --color-surface-500: oklch(0.60 0.03 260);
+  --color-surface-600: oklch(0.48 0.03 260);
+  --color-surface-700: oklch(0.35 0.03 260);
+  --color-surface-800: oklch(0.25 0.03 260);
+  --color-surface-850: oklch(0.2 0.03 260);
+  --color-surface-900: oklch(0.16 0.03 260);
+  --color-surface-950: oklch(0.12 0.02 260);
+
+  --color-accent-400: oklch(0.75 0.15 250);
+  --color-accent-500: oklch(0.65 0.18 250);
+  --color-accent-600: oklch(0.55 0.18 250);
+}
+
+:root {
+  --widget-border-radius: 12px;
+  --widget-padding: 16px;
+  --grid-gap: 12px;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Light theme overrides */
+[data-theme="light"] {
+  --color-surface-50: oklch(0.12 0.02 260);
+  --color-surface-100: oklch(0.16 0.03 260);
+  --color-surface-200: oklch(0.35 0.03 260);
+  --color-surface-300: oklch(0.45 0.03 260);
+  --color-surface-400: oklch(0.55 0.03 260);
+  --color-surface-500: oklch(0.60 0.03 260);
+  --color-surface-600: oklch(0.65 0.03 260);
+  --color-surface-700: oklch(0.82 0.02 260);
+  --color-surface-800: oklch(0.90 0.01 260);
+  --color-surface-850: oklch(0.93 0.01 260);
+  --color-surface-900: oklch(0.96 0.01 260);
+  --color-surface-950: oklch(0.99 0.005 260);
+
+  --color-accent-400: oklch(0.55 0.20 250);
+  --color-accent-500: oklch(0.50 0.22 250);
+  --color-accent-600: oklch(0.45 0.22 250);
+}
+
+/* react-grid-layout overrides */
+.react-grid-item.react-grid-placeholder {
+  background-color: oklch(0.65 0.18 250 / 0.2) !important;
+  border: 2px dashed oklch(0.65 0.18 250 / 0.4) !important;
+  border-radius: var(--widget-border-radius);
+}
+
+.react-grid-item > .react-resizable-handle::after {
+  border-color: oklch(0.55 0.03 260) !important;
+}
+
+/* Transparent scrollbars — thin, only visible on hover */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover {
+  scrollbar-color: oklch(0.35 0.03 260 / 0.5) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: oklch(0.35 0.03 260 / 0.5);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.45 0.03 260 / 0.6);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Hidden scrollbar — still scrollable via wheel/touch/buttons */
+.cal-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.cal-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

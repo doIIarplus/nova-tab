@@ -1,0 +1,272 @@
+import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
+import { Search, Settings, Menu, X, ClipboardPaste } from "lucide-react";
+import { GridContainer } from "@/grid/GridContainer.js";
+import { WidgetPicker } from "@/components/WidgetPicker.js";
+import { GridConfigPanel } from "@/grid/GridConfigPanel.js";
+import { ConnectorManager } from "@/components/ConnectorManager.js";
+import { ThemeToggle } from "@/components/ThemeToggle.js";
+import { DataExplorer } from "@/components/DataExplorer.js";
+import { GlobalSettings } from "@/components/GlobalSettings.js";
+import { PageTabs } from "@/components/PageTabs.js";
+import { useWidgetStore } from "@/stores/widget-store.js";
+import { usePageStore } from "@/stores/page-store.js";
+import { useThemeStore } from "@/stores/theme-store.js";
+import { getAppThemeById, appThemeToVars } from "@/core/themes/app-themes.js";
+import type { WidgetConfig } from "@/core/types/widget.js";
+
+/** Block rendering until all persisted stores have loaded from chrome.storage. */
+function useStoresHydrated() {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      const unsubs = [
+        useWidgetStore.persist.onFinishHydration(onStoreChange),
+        usePageStore.persist.onFinishHydration(onStoreChange),
+        useThemeStore.persist.onFinishHydration(onStoreChange),
+      ];
+      return () => unsubs.forEach((u) => u());
+    },
+    () =>
+      useWidgetStore.persist.hasHydrated() &&
+      usePageStore.persist.hasHydrated() &&
+      useThemeStore.persist.hasHydrated(),
+  );
+}
+
+const defaultWidgets: WidgetConfig[] = [
+  {
+    instanceId: "clock-default",
+    pageId: "home",
+    title: "Clock",
+    displayTypeId: "clock",
+    layout: { x: 3, y: 0, w: 6, h: 2, minW: 2, minH: 2 },
+    dataSources: [],
+    pipeline: { steps: [] },
+    displayOptions: { use24h: false },
+    hasInteractiveState: false,
+    style: { showHeader: false, backgroundColor: "transparent" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  },
+  {
+    instanceId: "greeting-default",
+    pageId: "home",
+    title: "Greeting",
+    displayTypeId: "greeting",
+    layout: { x: 3, y: 2, w: 6, h: 1, minW: 3, minH: 1 },
+    dataSources: [],
+    pipeline: { steps: [] },
+    displayOptions: { name: "" },
+    hasInteractiveState: false,
+    style: { showHeader: false, backgroundColor: "transparent" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  },
+  {
+    instanceId: "quicklinks-default",
+    pageId: "home",
+    title: "Quick Links",
+    displayTypeId: "quick-links",
+    layout: { x: 3, y: 3, w: 6, h: 2, minW: 2, minH: 2 },
+    dataSources: [],
+    pipeline: { steps: [] },
+    displayOptions: {},
+    hasInteractiveState: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  },
+];
+
+export default function App() {
+  const hydrated = useStoresHydrated();
+  const widgets = useWidgetStore((s) => s.widgets);
+  const addWidget = useWidgetStore((s) => s.addWidget);
+  const clipboard = useWidgetStore((s) => s.clipboard);
+  const pasteWidget = useWidgetStore((s) => s.pasteWidget);
+  const currentPageId = usePageStore((s) => s.currentPageId);
+  const [showDataExplorer, setShowDataExplorer] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+
+  // Apply text scale to document root
+  const textScale = useThemeStore((s) => s.textScale);
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${textScale * 16}px`;
+    return () => { document.documentElement.style.fontSize = ""; };
+  }, [textScale]);
+
+  const themeMode = useThemeStore((s) => s.mode);
+  useEffect(() => {
+    const resolved =
+      themeMode === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+        : themeMode;
+    document.documentElement.setAttribute("data-theme", resolved);
+    return () => document.documentElement.removeAttribute("data-theme");
+  }, [themeMode]);
+
+  // Listen for system theme changes when mode is "system"
+  useEffect(() => {
+    if (themeMode !== "system") return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = (e: MediaQueryListEvent) => {
+      document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
+    };
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, [themeMode]);
+
+  // Apply app theme color overrides and font
+  const themeId = useThemeStore((s) => s.themeId);
+  const fontFamily = useThemeStore((s) => s.fontFamily);
+  const bgImage = useThemeStore((s) => s.bgImage);
+  const bgImageOpacity = useThemeStore((s) => s.bgImageOpacity);
+
+  const resolvedMode = themeMode === "system"
+    ? (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    : themeMode;
+
+  const themeVars = useMemo(() => {
+    const preset = getAppThemeById(themeId);
+    if (!preset) return {};
+    return appThemeToVars(preset, resolvedMode as "dark" | "light");
+  }, [themeId, resolvedMode]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    for (const [key, value] of Object.entries(themeVars)) {
+      root.style.setProperty(key, value);
+    }
+    if (fontFamily) {
+      root.style.setProperty("--app-font-family", fontFamily);
+      document.body.style.fontFamily = fontFamily;
+    } else {
+      root.style.removeProperty("--app-font-family");
+      const preset = getAppThemeById(themeId);
+      document.body.style.fontFamily = preset?.fontFamily ?? "";
+    }
+    return () => {
+      for (const key of Object.keys(themeVars)) {
+        root.style.removeProperty(key);
+      }
+      root.style.removeProperty("--app-font-family");
+      document.body.style.fontFamily = "";
+    };
+  }, [themeVars, fontFamily, themeId]);
+
+  // Seed default widgets only after hydration confirms the store is truly empty
+  useEffect(() => {
+    if (hydrated && widgets.length === 0) {
+      defaultWidgets.forEach(addWidget);
+    }
+  }, [hydrated]);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Ctrl+V to paste copied widget
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "v") {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
+        if (!useWidgetStore.getState().clipboard) return;
+        e.preventDefault();
+        pasteWidget(currentPageId);
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [pasteWidget, currentPageId]);
+
+  // Close menu on outside click
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [menuOpen]);
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen bg-surface-950">
+        <div className="fixed inset-0 bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-surface-950 relative">
+      {/* Background */}
+      <div className="fixed inset-0 bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950" />
+      {bgImage && (
+        <div
+          className="fixed inset-0 bg-cover bg-center bg-no-repeat"
+          style={{ backgroundImage: `url(${bgImage})`, opacity: bgImageOpacity }}
+        />
+      )}
+      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.25_0.05_260/0.3),transparent_70%)]" />
+
+      {/* Grid */}
+      <div className="relative z-10 min-h-screen p-2 pb-20">
+        <GridContainer />
+      </div>
+
+      {/* Page tabs — bottom center */}
+      <PageTabs />
+
+      {/* Hamburger menu — bottom right */}
+      <div ref={menuRef} style={{ fontSize: "16px" }} className="fixed bottom-6 right-6 z-50">
+        {menuOpen && (
+          <div className="absolute bottom-full right-0 mb-2 bg-surface-900/95 backdrop-blur-md border border-surface-700/50 rounded-2xl shadow-2xl p-2 min-w-[200px] flex flex-col gap-0.5">
+            <WidgetPicker onAdd={() => setMenuOpen(false)} />
+            {clipboard && (
+              <button
+                onClick={() => { pasteWidget(currentPageId); setMenuOpen(false); }}
+                aria-label="Paste widget"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+              >
+                <ClipboardPaste size={16} />
+                <span>Paste Widget</span>
+              </button>
+            )}
+            <div className="h-px bg-surface-700/50 my-0.5" />
+            <ConnectorManager />
+            <div className="h-px bg-surface-700/50 my-0.5" />
+            <button
+              onClick={() => { setShowDataExplorer(true); setMenuOpen(false); }}
+              aria-label="Explore data"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+            >
+              <Search size={16} />
+              <span>Explore</span>
+            </button>
+            <div className="h-px bg-surface-700/50 my-0.5" />
+            <GridConfigPanel />
+            <ThemeToggle />
+            <button
+              onClick={() => { setShowSettings(true); setMenuOpen(false); }}
+              aria-label="Global settings"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+            >
+              <Settings size={16} />
+              <span>Settings</span>
+            </button>
+          </div>
+        )}
+        <button
+          onClick={() => setMenuOpen(!menuOpen)}
+          aria-label="Menu"
+          className="w-10 h-10 rounded-full bg-surface-900/80 backdrop-blur-md border border-surface-700/50 shadow-lg flex items-center justify-center text-surface-400 hover:text-surface-100 transition-colors cursor-pointer"
+        >
+          {menuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+      </div>
+
+      {showDataExplorer && <DataExplorer onClose={() => setShowDataExplorer(false)} />}
+      {showSettings && <GlobalSettings onClose={() => setShowSettings(false)} />}
+    </div>
+  );
+}

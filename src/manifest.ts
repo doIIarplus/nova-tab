@@ -1,0 +1,54 @@
+import { defineManifest } from "@crxjs/vite-plugin";
+
+export default defineManifest({
+  manifest_version: 3,
+  name: "Nova Tab",
+  version: "0.1.0",
+  description: "A powerful, customizable new tab dashboard",
+
+  chrome_url_overrides: {
+    newtab: "src/newtab/index.html",
+  },
+
+  options_page: "src/options/index.html",
+
+  background: {
+    service_worker: "src/background/service-worker.ts",
+    type: "module" as const,
+  },
+
+  permissions: [
+    "identity",
+    "storage",
+    "alarms",
+    "unlimitedStorage",
+  ],
+
+  host_permissions: [
+    "https://www.googleapis.com/*",
+    "https://api.notion.com/*",
+    "https://api.anthropic.com/*",
+    "https://bridge.simplefin.org/*",
+    "http://localhost/*",
+  ],
+
+  optional_host_permissions: [
+    "https://*/*",
+  ],
+
+  oauth2: {
+    client_id: "588774409717-qo2a456udjcp91g3ae1kg3ib76n5sp4n.apps.googleusercontent.com",
+    scopes: [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/calendar",
+      "https://www.googleapis.com/auth/tasks",
+    ],
+  },
+
+  icons: {
+    "16": "public/icons/icon-16.png",
+    "32": "public/icons/icon-32.png",
+    "48": "public/icons/icon-48.png",
+    "128": "public/icons/icon-128.png",
+  },
+});

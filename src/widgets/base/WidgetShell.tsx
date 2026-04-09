@@ -1,0 +1,307 @@
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { GripVertical, Settings, X, RefreshCw, Loader2, Copy, CopyPlus } from "lucide-react";
+import { cn } from "@/lib/cn.js";
+import type { WidgetConfig } from "@/core/types/widget.js";
+import { useWidgetStore } from "@/stores/widget-store.js";
+import { WidgetSettingsPanel } from "@/widgets/settings-panel/WidgetSettingsPanel.js";
+import { useWidgetData } from "@/widgets/base/useWidgetData.js";
+
+import { ClockWidget } from "@/widgets/displays/ClockWidget.js";
+import { QuickLinksWidget } from "@/widgets/displays/QuickLinksWidget.js";
+import { GreetingWidget } from "@/widgets/displays/GreetingWidget.js";
+import { NumberCard } from "@/widgets/displays/NumberCard.js";
+import { TableDisplay } from "@/widgets/displays/TableDisplay.js";
+import { ListDisplay } from "@/widgets/displays/ListDisplay.js";
+import { BarChartDisplay } from "@/widgets/displays/BarChartDisplay.js";
+import { LineChartDisplay } from "@/widgets/displays/LineChartDisplay.js";
+import { PieChartDisplay } from "@/widgets/displays/PieChartDisplay.js";
+import { CalendarView } from "@/widgets/displays/CalendarView.js";
+import { Timeline } from "@/widgets/displays/Timeline.js";
+import { MarkdownDisplay } from "@/widgets/displays/MarkdownDisplay.js";
+import { CreditCardWidget } from "@/widgets/displays/CreditCardWidget.js";
+import { AccountsWidget } from "@/widgets/displays/AccountsWidget.js";
+import { ChatWidget } from "@/widgets/interactive/ChatWidget.js";
+import { NotesWidget } from "@/widgets/interactive/NotesWidget.js";
+import { CardBenefitsWidget } from "@/widgets/interactive/CardBenefitsWidget.js";
+
+type StaticWidgetComponent = React.ComponentType<{ config: WidgetConfig }>;
+type DataWidgetComponent = React.ComponentType<import("@/core/types/widget.js").WidgetRenderProps>;
+
+const staticWidgets: Record<string, StaticWidgetComponent> = {
+  clock: ClockWidget,
+  "quick-links": QuickLinksWidget,
+  greeting: GreetingWidget,
+  chat: ChatWidget,
+  notes: NotesWidget,
+  "card-benefits": CardBenefitsWidget,
+};
+
+const dataWidgets: Record<string, DataWidgetComponent> = {
+  "number-card": NumberCard,
+  table: TableDisplay,
+  list: ListDisplay,
+  "bar-chart": BarChartDisplay,
+  "line-chart": LineChartDisplay,
+  "pie-chart": PieChartDisplay,
+  "calendar-view": CalendarView,
+  timeline: Timeline,
+  markdown: MarkdownDisplay,
+  "credit-cards": CreditCardWidget,
+  accounts: AccountsWidget,
+};
+
+interface WidgetShellProps {
+  config: WidgetConfig;
+}
+
+export function WidgetShell({ config }: WidgetShellProps) {
+  const removeWidget = useWidgetStore((s) => s.removeWidget);
+  const copyWidget = useWidgetStore((s) => s.copyWidget);
+  const duplicateWidget = useWidgetStore((s) => s.duplicateWidget);
+  const showHeader = config.style?.showHeader ?? true;
+  const [dimensions, setDimensions] = useState({ width: 300, height: 200 });
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!contentRef.current) return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        setDimensions({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+        });
+      }
+    });
+    observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const contentZoom = config.style?.fontSize ? config.style.fontSize / 16 : undefined;
+
+  const StaticComponent = staticWidgets[config.displayTypeId];
+  if (StaticComponent) {
+    return (
+      <WidgetFrame config={config} showHeader={showHeader} onRemove={() => removeWidget(config.instanceId)} onCopy={() => copyWidget(config.instanceId)} onDuplicate={() => duplicateWidget(config.instanceId)}>
+        <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
+          <StaticComponent config={config} />
+        </div>
+      </WidgetFrame>
+    );
+  }
+
+  return (
+    <DataWidgetShell
+      config={config}
+      showHeader={showHeader}
+      dimensions={dimensions}
+      contentRef={contentRef}
+      contentZoom={contentZoom}
+      onRemove={() => removeWidget(config.instanceId)}
+      onCopy={() => copyWidget(config.instanceId)}
+      onDuplicate={() => duplicateWidget(config.instanceId)}
+    />
+  );
+}
+
+function DataWidgetShell({
+  config,
+  showHeader,
+  dimensions,
+  contentRef,
+  contentZoom,
+  onRemove,
+  onCopy,
+  onDuplicate,
+}: {
+  config: WidgetConfig;
+  showHeader: boolean;
+  dimensions: { width: number; height: number };
+  contentRef: React.RefObject<HTMLDivElement | null>;
+  contentZoom?: number;
+  onRemove: () => void;
+  onCopy: () => void;
+  onDuplicate: () => void;
+}) {
+  const { data, dataStatus, isLoading, refetch } = useWidgetData(config);
+  const updateWidget = useWidgetStore((s) => s.updateWidget);
+  const DataComponent = dataWidgets[config.displayTypeId];
+
+  const handleUpdateOption = useCallback(
+    (key: string, value: unknown) => {
+      updateWidget(config.instanceId, {
+        displayOptions: { ...config.displayOptions, [key]: value },
+      });
+    },
+    [updateWidget, config.instanceId, config.displayOptions],
+  );
+
+  return (
+    <WidgetFrame
+      config={config}
+      showHeader={showHeader}
+      onRemove={onRemove}
+      onCopy={onCopy}
+      onDuplicate={onDuplicate}
+      isLoading={isLoading}
+      onRefresh={refetch}
+    >
+      <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
+        {DataComponent ? (
+          <DataComponent
+            data={data}
+            options={config.displayOptions}
+            dataStatus={dataStatus}
+            dimensions={dimensions}
+            isEditing={false}
+            onRequestRefresh={refetch}
+            onUpdateOption={handleUpdateOption}
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center text-surface-500 text-sm">
+            Unknown display: {config.displayTypeId}
+          </div>
+        )}
+      </div>
+    </WidgetFrame>
+  );
+}
+
+function WidgetFrame({
+  config,
+  showHeader,
+  onRemove,
+  onCopy,
+  onDuplicate,
+  isLoading,
+  onRefresh,
+  children,
+}: {
+  config: WidgetConfig;
+  showHeader: boolean;
+  onRemove: () => void;
+  onCopy: () => void;
+  onDuplicate: () => void;
+  isLoading?: boolean;
+  onRefresh?: () => void;
+  children: ReactNode;
+}) {
+  const [showSettings, setShowSettings] = useState(false);
+
+  return (
+    <>
+      <div
+        className={cn(
+          "h-full flex flex-col rounded-xl border border-surface-800/50 relative group/widget",
+          "bg-surface-900/80 backdrop-blur-sm overflow-hidden",
+          "transition-shadow duration-200 hover:shadow-lg hover:shadow-black/20",
+        )}
+        style={{
+          backgroundColor: config.style?.backgroundColor,
+          borderRadius: config.style?.borderRadius,
+          opacity: config.style?.opacity,
+        }}
+      >
+        {showHeader && (
+          <div className="flex items-center gap-1 px-3 py-2 border-b border-surface-800/50">
+            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-0.5 -ml-1 text-surface-500 hover:text-surface-300">
+              <GripVertical size={14} />
+            </div>
+            <span
+              className="text-xs font-medium text-surface-300 flex-1 truncate"
+              style={{ color: config.style?.headerColor }}
+            >
+              {config.title}
+            </span>
+            {isLoading && <Loader2 size={12} className="text-surface-500 animate-spin" />}
+            {onRefresh && (
+              <button
+                onClick={onRefresh}
+                aria-label="Refresh"
+                className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+              >
+                <RefreshCw size={12} />
+              </button>
+            )}
+            <button
+              onClick={onCopy}
+              aria-label="Copy widget"
+              title="Copy"
+              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <Copy size={12} />
+            </button>
+            <button
+              onClick={onDuplicate}
+              aria-label="Duplicate widget"
+              title="Duplicate"
+              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <CopyPlus size={12} />
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              aria-label="Settings"
+              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <Settings size={12} />
+            </button>
+            <button
+              onClick={onRemove}
+              aria-label="Remove widget"
+              className="p-0.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
+        {!showHeader && (
+          <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg px-1 py-0.5">
+            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1 text-surface-500 hover:text-surface-200 transition-colors" aria-label="Drag to move">
+              <GripVertical size={12} />
+            </div>
+            <button
+              onClick={onCopy}
+              aria-label="Copy widget"
+              title="Copy"
+              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <Copy size={12} />
+            </button>
+            <button
+              onClick={onDuplicate}
+              aria-label="Duplicate widget"
+              title="Duplicate"
+              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <CopyPlus size={12} />
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              aria-label="Settings"
+              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+            >
+              <Settings size={12} />
+            </button>
+            <button
+              onClick={onRemove}
+              aria-label="Remove widget"
+              className="p-1 text-surface-500 hover:text-red-400 transition-colors cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
+        {children}
+      </div>
+      {showSettings && createPortal(
+        <WidgetSettingsPanel
+          config={config}
+          onClose={() => setShowSettings(false)}
+        />,
+        document.body,
+      )}
+    </>
+  );
+}
