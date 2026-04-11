@@ -173,15 +173,41 @@ export async function validateSql(
         for (const c of cols) allKnownCols.add(c);
       }
 
-      // SELECT aliases are valid references in ORDER BY / HAVING
+      // SELECT aliases and literal values are not real columns
       const selectAliases = new Set<string>();
+      const literalValues = new Set<string>();
       try {
-        const ast = parser.astify(trimmed);
-        const stmt = Array.isArray(ast) ? ast[0] : ast;
-        if (stmt && "columns" in stmt && Array.isArray(stmt.columns)) {
-          for (const col of stmt.columns) {
-            if (col && typeof col === "object" && "as" in col && col.as) {
-              selectAliases.add(col.as as string);
+        const rawAst = parser.astify(trimmed);
+        // Walk all statements (handles UNION ALL chains)
+        const stmts: unknown[] = [];
+        const collectStmts = (node: Record<string, unknown>) => {
+          stmts.push(node);
+          if (node._next) collectStmts(node._next as Record<string, unknown>);
+        };
+        const firstStmt = Array.isArray(rawAst) ? rawAst[0] : rawAst;
+        if (firstStmt) collectStmts(firstStmt as Record<string, unknown>);
+
+        for (const stmt of stmts) {
+          const s = stmt as Record<string, unknown>;
+          if (s && "columns" in s && Array.isArray(s.columns)) {
+            for (const col of s.columns) {
+              if (col && typeof col === "object" && "as" in col && col.as) {
+                selectAliases.add(col.as as string);
+              }
+              // Track literal values so they aren't flagged as unknown columns
+              if (col && typeof col === "object" && "expr" in col) {
+                const expr = col.expr as Record<string, unknown>;
+                if (
+                  expr.type === "single_quote_string" ||
+                  expr.type === "double_quote_string" ||
+                  expr.type === "string" ||
+                  expr.type === "number" ||
+                  expr.type === "bool" ||
+                  expr.type === "null"
+                ) {
+                  literalValues.add(String(expr.value));
+                }
+              }
             }
           }
         }
@@ -196,7 +222,7 @@ export async function validateSql(
         // Format: "select::table::column"
         const colName = entry.split("::")[2];
         if (!colName || colName === "(.*)") continue; // SELECT *
-        if (tableNameSet.has(colName) || selectAliases.has(colName) || allKnownCols.has(colName)) continue;
+        if (tableNameSet.has(colName) || selectAliases.has(colName) || allKnownCols.has(colName) || literalValues.has(colName)) continue;
         if (!unknown.includes(colName)) unknown.push(colName);
       }
 

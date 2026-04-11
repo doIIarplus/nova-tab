@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef } from "react";
 import {
   ChevronDown, ChevronRight, GripVertical,
-  Landmark, CreditCard, BarChart3, Wallet, HelpCircle,
+  Landmark, CreditCard, BarChart3, Wallet, HelpCircle, Package,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
@@ -9,9 +9,9 @@ import type { NormalizedRecord } from "@/core/types/common.js";
 
 // ─── Account classification ────────────────────────────────
 
-type AccountCategory = "depository" | "credit" | "investment" | "loan" | "other";
+type AccountCategory = "depository" | "credit" | "investment" | "asset" | "loan" | "other";
 
-const CATEGORY_ORDER: AccountCategory[] = ["depository", "investment", "credit", "loan", "other"];
+const CATEGORY_ORDER: AccountCategory[] = ["depository", "investment", "asset", "credit", "loan", "other"];
 
 interface AccountInfo {
   id: string;
@@ -37,6 +37,7 @@ const CATEGORY_META: Record<AccountCategory, {
   depository: { label: "Cash", icon: Landmark, color: "text-emerald-400", textColor: "text-emerald-400", bgColor: "bg-emerald-500/10" },
   credit:     { label: "Credit", icon: CreditCard, color: "text-rose-400", textColor: "text-rose-400", bgColor: "bg-rose-500/10" },
   investment: { label: "Investments", icon: BarChart3, color: "text-blue-400", textColor: "text-blue-400", bgColor: "bg-blue-500/10" },
+  asset:      { label: "Assets", icon: Package, color: "text-violet-400", textColor: "text-violet-400", bgColor: "bg-violet-500/10" },
   loan:       { label: "Loans", icon: Wallet, color: "text-amber-400", textColor: "text-amber-400", bgColor: "bg-amber-500/10" },
   other:      { label: "Other", icon: HelpCircle, color: "text-surface-400", textColor: "text-surface-400", bgColor: "bg-surface-500/10" },
 };
@@ -49,11 +50,15 @@ function classifyAccount(row: NormalizedRecord): AccountCategory {
   if (type.includes("invest") || type.includes("brokerage") || type.includes("401") || type.includes("ira") || type.includes("roth")) return "investment";
   if (type.includes("loan") || type.includes("mortgage") || type.includes("student")) return "loan";
   if (type.includes("checking") || type.includes("saving") || type.includes("depository") || type.includes("money market")) return "depository";
+  if (type.includes("asset") || type.includes("property") || type.includes("vehicle")) return "asset";
 
   if (name.includes("checking") || name.includes("saving")) return "depository";
   if (name.includes("credit")) return "credit";
   if (name.includes("invest") || name.includes("401") || name.includes("ira") || name.includes("brokerage")) return "investment";
   if (name.includes("loan") || name.includes("mortgage")) return "loan";
+
+  // No account type info at all → likely a manually-added asset entry
+  if (!row.accountType && !row.accountSubtype) return "asset";
 
   return "other";
 }

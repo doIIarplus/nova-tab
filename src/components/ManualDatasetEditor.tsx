@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X, Plus, Trash2, GripVertical, Table2, ArrowLeft } from "lucide-react";
+import { X, Plus, Trash2, GripVertical, Table2, ArrowLeft, Layers, Pencil } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
+import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
 import type { DataFieldDescriptor, NormalizedRecord } from "@/core/types/common.js";
 
 const FIELD_TYPES: { value: DataFieldDescriptor["type"]; label: string }[] = [
@@ -18,7 +19,7 @@ const FIELD_TYPES: { value: DataFieldDescriptor["type"]; label: string }[] = [
 
 type View = { kind: "list" } | { kind: "editor"; editId?: string };
 
-export function ManualDatasetManager({ onClose }: { onClose: () => void }) {
+export function ManualDatasetManager({ onClose, onEditDerived }: { onClose: () => void; onEditDerived?: (derivedId: string) => void }) {
   const [view, setView] = useState<View>({ kind: "list" });
   const datasets = useManualDatasetStore((s) => s.datasets);
   const removeDataset = useManualDatasetStore((s) => s.removeDataset);
@@ -46,6 +47,7 @@ export function ManualDatasetManager({ onClose }: { onClose: () => void }) {
             onNew={() => setView({ kind: "editor" })}
             onEdit={(id) => setView({ kind: "editor", editId: id })}
             onDelete={removeDataset}
+            onEditDerived={onEditDerived}
           />
         ) : (
           <EditorView
@@ -68,82 +70,127 @@ function ListView({
   onNew,
   onEdit,
   onDelete,
+  onEditDerived,
 }: {
   datasets: ReturnType<typeof useManualDatasetStore.getState>["datasets"];
   onClose: () => void;
   onNew: () => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  onEditDerived?: (derivedId: string) => void;
 }) {
+  const derivedDatasets = useDerivedDatasetStore((s) => s.datasets);
+  const removeDerived = useDerivedDatasetStore((s) => s.removeDataset);
+
   return (
     <>
       <div className="flex items-center gap-3 px-5 py-4 border-b border-surface-800/50">
         <Table2 size={18} className="text-teal-400" />
-        <h2 className="text-sm font-medium text-surface-200 flex-1">Tables</h2>
+        <h2 className="text-sm font-medium text-surface-200 flex-1">Data Sources</h2>
         <button onClick={onClose} className="p-1 text-surface-500 hover:text-surface-200 transition-colors">
           <X size={16} />
         </button>
       </div>
 
-      <div className="flex-1 overflow-auto p-4">
-        {datasets.length === 0 ? (
-          <div className="text-center py-10">
-            <Table2 size={32} className="mx-auto text-surface-700 mb-3" />
-            <p className="text-sm text-surface-400 mb-1">No tables yet</p>
-            <p className="text-xs text-surface-500 mb-4">
-              Create a table to use as a data source for your widgets
-            </p>
-            <button
-              onClick={onNew}
-              className="px-4 py-2 rounded-lg text-sm bg-accent-600 text-white hover:bg-accent-500 transition-colors"
-            >
-              Create your first table
-            </button>
+      <div className="flex-1 overflow-auto p-4 space-y-5">
+        {/* Manual tables */}
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <Table2 size={13} className="text-teal-400" />
+            <span className="text-[10px] text-surface-500 uppercase tracking-wider">Manual Tables</span>
           </div>
-        ) : (
-          <div className="space-y-2">
-            {datasets.map((ds) => (
-              <div
-                key={ds.id}
-                className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-surface-800/50 hover:bg-surface-800/70 transition-colors"
-              >
-                <Table2 size={16} className="text-teal-400 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-surface-200 truncate">{ds.displayName}</p>
-                  <p className="text-[10px] text-surface-500">
-                    {Object.keys(ds.fields).length} columns &middot; {ds.records.length} rows
-                    {ds.description && <span> &middot; {ds.description}</span>}
-                  </p>
+          {datasets.length === 0 ? (
+            <p className="text-xs text-surface-600 px-1">No tables yet</p>
+          ) : (
+            <div className="space-y-1.5">
+              {datasets.map((ds) => (
+                <div
+                  key={ds.id}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-surface-800/50 hover:bg-surface-800/70 transition-colors"
+                >
+                  <Table2 size={16} className="text-teal-400 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-surface-200 truncate">{ds.displayName}</p>
+                    <p className="text-[10px] text-surface-500">
+                      {Object.keys(ds.fields).length} columns &middot; {ds.records.length} rows
+                      {ds.description && <span> &middot; {ds.description}</span>}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => onEdit(ds.id)}
+                    className="px-2.5 py-1 text-xs text-surface-300 hover:text-surface-100 transition-colors rounded-lg bg-surface-700/60 hover:bg-surface-700 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => onDelete(ds.id)}
+                    className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </div>
-                <button
-                  onClick={() => onEdit(ds.id)}
-                  className="px-2.5 py-1 text-xs text-surface-300 hover:text-surface-100 transition-colors rounded-lg bg-surface-700/60 hover:bg-surface-700"
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Derived datasets */}
+        {derivedDatasets.length > 0 && (
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <Layers size={13} className="text-violet-400" />
+              <span className="text-[10px] text-surface-500 uppercase tracking-wider">Derived Datasets</span>
+            </div>
+            <div className="space-y-1.5">
+              {derivedDatasets.map((ds) => (
+                <div
+                  key={ds.id}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-surface-800/50 hover:bg-surface-800/70 transition-colors"
                 >
-                  Edit
-                </button>
-                <button
-                  onClick={() => onDelete(ds.id)}
-                  className="p-1.5 text-surface-600 hover:text-red-400 transition-colors"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
+                  <Layers size={16} className="text-violet-400 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-surface-200 truncate">{ds.displayName}</p>
+                    <p className="text-[10px] text-surface-500">
+                      {ds.mode === "sql" ? "SQL" : "Pipeline"} &middot; {ds.sources.length} source{ds.sources.length !== 1 ? "s" : ""}
+                      {ds.description && <span> &middot; {ds.description}</span>}
+                    </p>
+                    {ds.sql && (
+                      <p className="text-[10px] text-surface-600 font-mono truncate mt-0.5">
+                        {ds.sql.slice(0, 80)}{ds.sql.length > 80 ? "…" : ""}
+                      </p>
+                    )}
+                  </div>
+                  {onEditDerived && (
+                    <button
+                      onClick={() => onEditDerived(ds.id)}
+                      className="flex items-center gap-1 px-2.5 py-1 text-xs text-surface-300 hover:text-surface-100 transition-colors rounded-lg bg-surface-700/60 hover:bg-surface-700 cursor-pointer"
+                    >
+                      <Pencil size={11} />
+                      Edit
+                    </button>
+                  )}
+                  <button
+                    onClick={() => removeDerived(ds.id)}
+                    className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
 
-      {datasets.length > 0 && (
-        <div className="px-4 py-3 border-t border-surface-800/50">
-          <button
-            onClick={onNew}
-            className="flex items-center gap-2 w-full justify-center px-4 py-2 rounded-lg text-sm text-accent-300 hover:text-accent-200 bg-accent-500/10 hover:bg-accent-500/20 transition-colors"
-          >
-            <Plus size={14} />
-            <span>New table</span>
-          </button>
-        </div>
-      )}
+      <div className="px-4 py-3 border-t border-surface-800/50">
+        <button
+          onClick={onNew}
+          className="flex items-center gap-2 w-full justify-center px-4 py-2 rounded-lg text-sm text-accent-300 hover:text-accent-200 bg-accent-500/10 hover:bg-accent-500/20 transition-colors cursor-pointer"
+        >
+          <Plus size={14} />
+          <span>New table</span>
+        </button>
+      </div>
     </>
   );
 }
@@ -167,11 +214,12 @@ function EditorView({
 
   const [name, setName] = useState(existing?.displayName ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
-  const [columns, setColumns] = useState<{ key: string; descriptor: DataFieldDescriptor }[]>(() => {
+  const nextColId = useRef(1);
+  const [columns, setColumns] = useState<{ id: number; key: string; descriptor: DataFieldDescriptor }[]>(() => {
     if (existing) {
-      return Object.entries(existing.fields).map(([key, desc]) => ({ key, descriptor: desc }));
+      return Object.entries(existing.fields).map(([key, desc]) => ({ id: nextColId.current++, key, descriptor: desc }));
     }
-    return [{ key: "col1", descriptor: { type: "string", label: "Column 1" } }];
+    return [{ id: nextColId.current++, key: "column_1", descriptor: { type: "string", label: "Column 1" } }];
   });
   const [rows, setRows] = useState<Record<string, string | number | boolean | null>[]>(() => {
     if (existing) return [...existing.records];
@@ -181,8 +229,10 @@ function EditorView({
   // Column management
   const addColumn = () => {
     const num = columns.length + 1;
-    const key = `col${Date.now()}`;
-    setColumns([...columns, { key, descriptor: { type: "string", label: `Column ${num}` } }]);
+    let key = `column_${num}`;
+    const existingKeys = new Set(columns.map((c) => c.key));
+    while (existingKeys.has(key)) key = `column_${num}_${Math.random().toString(36).slice(2, 5)}`;
+    setColumns([...columns, { id: nextColId.current++, key, descriptor: { type: "string", label: `Column ${num}` } }]);
   };
 
   const removeColumn = (idx: number) => {
@@ -196,6 +246,7 @@ function EditorView({
   };
 
   const updateColumnLabel = (idx: number, label: string) => {
+    // Just update the label — key is derived on save
     setColumns(columns.map((c, i) => i === idx ? { ...c, descriptor: { ...c.descriptor, label } } : c));
   };
 
@@ -234,9 +285,52 @@ function EditorView({
   };
 
   const handleSave = () => {
+    // Derive clean field keys from labels, migrating row data
+    const keyMap = new Map<string, string>(); // old key → new key
+    const usedKeys = new Set<string>();
+    const finalColumns = columns.map((col) => {
+      let newKey = col.descriptor.label
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_|_$/g, "") || col.key;
+      // Deduplicate
+      if (usedKeys.has(newKey)) {
+        let i = 2;
+        while (usedKeys.has(`${newKey}_${i}`)) i++;
+        newKey = `${newKey}_${i}`;
+      }
+      usedKeys.add(newKey);
+      keyMap.set(col.key, newKey);
+      return { ...col, key: newKey };
+    });
+
     const fields: Record<string, DataFieldDescriptor> = {};
-    for (const col of columns) fields[col.key] = col.descriptor;
-    const records = rows.map(coerceRow);
+    for (const col of finalColumns) fields[col.key] = col.descriptor;
+
+    const records = rows.map((row) => {
+      const out: NormalizedRecord = {};
+      for (const col of columns) {
+        const newKey = keyMap.get(col.key) ?? col.key;
+        const raw = row[col.key];
+        if (raw == null || raw === "") { out[newKey] = null; continue; }
+        switch (col.descriptor.type) {
+          case "number":
+          case "currency": {
+            const n = Number(raw);
+            out[newKey] = Number.isNaN(n) ? null : n;
+            break;
+          }
+          case "boolean":
+            out[newKey] = raw === true || raw === "true" || raw === "1";
+            break;
+          default:
+            out[newKey] = String(raw);
+        }
+      }
+      return out;
+    });
 
     if (editId) {
       updateDataset(editId, { displayName: name || "Untitled", description, fields, records });
@@ -308,7 +402,7 @@ function EditorView({
           </div>
           <div className="space-y-1.5">
             {columns.map((col, idx) => (
-              <div key={col.key} className="flex items-center gap-3 bg-surface-800/30 rounded-lg px-3 py-2">
+              <div key={col.id} className="flex items-center gap-3 bg-surface-800/30 rounded-lg px-3 py-2">
                 <div className="text-surface-600 shrink-0">
                   <GripVertical size={14} />
                 </div>
@@ -360,7 +454,7 @@ function EditorView({
                   <th className="px-3 py-2 text-left text-[10px] text-surface-500 uppercase tracking-wider w-10">#</th>
                   {columns.map((col) => (
                     <th
-                      key={col.key}
+                      key={col.id}
                       className="px-3 py-2 text-left text-[10px] text-surface-500 uppercase tracking-wider min-w-[140px]"
                     >
                       {col.descriptor.label}
@@ -382,7 +476,7 @@ function EditorView({
                       {rowIdx + 1}
                     </td>
                     {columns.map((col) => (
-                      <td key={col.key} className="px-2 py-1">
+                      <td key={col.id} className="px-2 py-1">
                         {col.descriptor.type === "boolean" ? (
                           <select
                             className="input text-sm"

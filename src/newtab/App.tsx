@@ -87,6 +87,7 @@ export default function App() {
   const pasteWidget = useWidgetStore((s) => s.pasteWidget);
   const currentPageId = usePageStore((s) => s.currentPageId);
   const [showWorkbench, setShowWorkbench] = useState(false);
+  const [editDerivedId, setEditDerivedId] = useState<string | undefined>();
   const [showSettings, setShowSettings] = useState(false);
   const [showTables, setShowTables] = useState(false);
   const [showDocs, setShowDocs] = useState(false);
@@ -284,9 +285,18 @@ export default function App() {
         </button>
       </div>
 
-      {showWorkbench && <QueryWorkbench onClose={() => setShowWorkbench(false)} />}
+      {showWorkbench && <QueryWorkbench onClose={() => { setShowWorkbench(false); setEditDerivedId(undefined); }} initialDerivedId={editDerivedId} />}
       {showSettings && <GlobalSettings onClose={() => setShowSettings(false)} />}
-      {showTables && <ManualDatasetManager onClose={() => setShowTables(false)} />}
+      {showTables && (
+        <ManualDatasetManager
+          onClose={() => setShowTables(false)}
+          onEditDerived={(id) => {
+            setShowTables(false);
+            setEditDerivedId(id);
+            setShowWorkbench(true);
+          }}
+        />
+      )}
       {showDocs && <WidgetDocsModal onClose={() => setShowDocs(false)} />}
     </div>
   );

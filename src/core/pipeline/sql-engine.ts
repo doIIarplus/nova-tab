@@ -38,6 +38,7 @@ async function getParser() {
 /**
  * Execute a SQL query against named data sources.
  * Parses SQL → pipeline steps → runs through the existing engine.
+ * Supports UNION ALL to combine multiple SELECTs.
  */
 export async function executeSqlQuery(
   sql: string,
@@ -60,11 +61,58 @@ export async function executeSqlQuery(
     throw new Error("Only SELECT queries are supported");
   }
 
-  // Resolve the source table
-  const sourceMap = resolveFrom(stmt, sources);
-  const pipeline = astToPipeline(stmt);
+  // Handle UNION ALL chains
+  if (stmt._next) {
+    return executeUnion(stmt, sources);
+  }
 
-  return executePipeline(sourceMap, pipeline);
+  return executeSingleSelect(stmt, sources);
+}
+
+/** Execute a single SELECT statement */
+async function executeSingleSelect(
+  stmt: AstNode,
+  sources: Map<string, DataTable>,
+): Promise<DataTable> {
+  const sourceMap = resolveFrom(stmt, sources);
+  const { pipeline, postOps } = astToPipeline(stmt);
+  let result = await executePipeline(sourceMap, pipeline);
+  result = applyPostOps(result, postOps);
+  return result;
+}
+
+/** Execute UNION / UNION ALL by running each SELECT and concatenating rows */
+async function executeUnion(
+  stmt: AstNode,
+  sources: Map<string, DataTable>,
+): Promise<DataTable> {
+  const results: DataTable[] = [];
+  let current: AstNode | null = stmt;
+
+  while (current) {
+    // Clone the statement without _next to execute it individually
+    const single = { ...current, _next: undefined };
+    const result = await executeSingleSelect(single, sources);
+    results.push(result);
+    current = current._next;
+  }
+
+  if (results.length === 0) return { fields: {}, rows: [] };
+
+  // Merge: use first result's fields, concatenate all rows
+  const merged: DataTable = {
+    fields: { ...results[0]!.fields },
+    rows: results.flatMap((r) => r.rows),
+  };
+
+  // Add any fields from subsequent selects that aren't in the first
+  for (const r of results.slice(1)) {
+    for (const [key, desc] of Object.entries(r.fields)) {
+      if (!merged.fields[key]) merged.fields[key] = desc;
+    }
+  }
+
+  return merged;
 }
 
 /**
@@ -108,15 +156,24 @@ function resolveFrom(stmt: AstNode, sources: Map<string, DataTable>): Map<string
   return resolved;
 }
 
+/** Post-processing operations applied after the pipeline (literals, renames) */
+interface PostOps {
+  literals: { field: string; value: string | number | boolean | null; type: DataFieldDescriptor["type"] }[];
+  /** Ordered column mappings (source → output). Allows same source to appear multiple times. */
+  columnMappings: { source: string; output: string }[];
+  finalFields: string[] | null; // null = all fields, array = specific projection order
+}
+
 /**
- * Convert a parsed SELECT AST into a TransformPipeline.
+ * Convert a parsed SELECT AST into a TransformPipeline + post-ops.
  */
-function astToPipeline(stmt: AstNode): TransformPipeline {
+function astToPipeline(stmt: AstNode): { pipeline: TransformPipeline; postOps: PostOps } {
   const steps: TransformStep[] = [];
   const hasGroupBy = stmt.groupby?.columns?.length > 0;
 
-  // Analyze SELECT for aggregations
-  const { selectFields, aggregations, selectAliases } = parseSelectColumns(stmt.columns, hasGroupBy);
+  // Analyze SELECT for aggregations, literals, column mappings
+  const { selectFields, aggregations, selectAliases, literals, columnMappings, projectionOrder } =
+    parseSelectColumns(stmt.columns, hasGroupBy);
 
   // WHERE → filter step
   if (stmt.where) {
@@ -185,11 +242,91 @@ function astToPipeline(stmt: AstNode): TransformPipeline {
     }
   }
 
-  return { steps };
+  return {
+    pipeline: { steps },
+    postOps: {
+      literals,
+      columnMappings,
+      finalFields: projectionOrder.length > 0 ? projectionOrder : null,
+    },
+  };
 }
 
 /**
- * Parse SELECT columns into field names and aggregation definitions.
+ * Apply post-pipeline operations: inject literal columns, rename/duplicate columns, reorder.
+ */
+function applyPostOps(table: DataTable, ops: PostOps): DataTable {
+  let { fields, rows } = table;
+
+  // Build output→source map from column mappings.
+  // Unlike a flat rename map, this allows the same source column
+  // to appear multiple times with different output names.
+  const outputToSource = new Map<string, string>();
+  for (const { source, output } of ops.columnMappings) {
+    outputToSource.set(output, source);
+  }
+
+  // Inject literal columns
+  if (ops.literals.length > 0) {
+    const newFields = { ...fields };
+    for (const lit of ops.literals) {
+      newFields[lit.field] = { type: lit.type, label: lit.field };
+    }
+    rows = rows.map((row) => {
+      const newRow = { ...row };
+      for (const lit of ops.literals) {
+        newRow[lit.field] = lit.value;
+      }
+      return newRow;
+    });
+    fields = newFields;
+  }
+
+  // Final field projection & ordering (with column mapping/renaming)
+  if (ops.finalFields) {
+    const orderedFields: Record<string, DataFieldDescriptor> = {};
+    for (const f of ops.finalFields) {
+      const src = outputToSource.get(f) ?? f;
+      const srcDesc = fields[src] ?? fields[f];
+      if (srcDesc) orderedFields[f] = { ...srcDesc, label: f };
+    }
+    rows = rows.map((row) => {
+      const newRow: NormalizedRecord = {};
+      for (const f of ops.finalFields!) {
+        const src = outputToSource.get(f) ?? f;
+        newRow[f] = row[src] ?? row[f] ?? null;
+      }
+      return newRow;
+    });
+    fields = orderedFields;
+  } else if (ops.columnMappings.length > 0) {
+    // No explicit projection but has renames — apply to all fields
+    // Build last-wins rename map for this fallback case
+    const renameMap: Record<string, string> = {};
+    for (const { source, output } of ops.columnMappings) {
+      renameMap[source] = output;
+    }
+    const newFields: Record<string, DataFieldDescriptor> = {};
+    for (const [key, desc] of Object.entries(fields)) {
+      const newKey = renameMap[key] ?? key;
+      newFields[newKey] = { ...desc, label: newKey };
+    }
+    rows = rows.map((row) => {
+      const newRow: NormalizedRecord = {};
+      for (const key of Object.keys(row)) {
+        const newKey = renameMap[key] ?? key;
+        newRow[newKey] = row[key] ?? null;
+      }
+      return newRow;
+    });
+    fields = newFields;
+  }
+
+  return { fields, rows };
+}
+
+/**
+ * Parse SELECT columns into field names, aggregations, literals, and renames.
  */
 function parseSelectColumns(
   columns: AstNode,
@@ -198,14 +335,20 @@ function parseSelectColumns(
   selectFields: string[];
   aggregations: AggregationDef[];
   selectAliases: Map<string, string>;
+  literals: PostOps["literals"];
+  columnMappings: PostOps["columnMappings"];
+  projectionOrder: string[];
 } {
   const selectFields: string[] = [];
   const aggregations: AggregationDef[] = [];
-  const selectAliases = new Map<string, string>(); // alias → source field or agg output
+  const selectAliases = new Map<string, string>();
+  const literals: PostOps["literals"] = [];
+  const columnMappings: PostOps["columnMappings"] = [];
+  const projectionOrder: string[] = [];
 
   // SELECT *
   if (columns === "*" || !Array.isArray(columns)) {
-    return { selectFields: [], aggregations, selectAliases };
+    return { selectFields: [], aggregations, selectAliases, literals, columnMappings, projectionOrder: [] };
   }
 
   for (const col of columns) {
@@ -217,17 +360,45 @@ function parseSelectColumns(
       if (agg) {
         aggregations.push(agg);
         if (alias) selectAliases.set(alias, agg.outputField);
+        projectionOrder.push(agg.outputField);
       }
     } else if (expr.type === "column_ref") {
       const fieldName = expr.column;
-      if (fieldName === "*") continue; // handled above
+      if (fieldName === "*") continue;
       selectFields.push(fieldName);
-      if (alias) selectAliases.set(alias, fieldName);
+      if (alias) {
+        columnMappings.push({ source: fieldName, output: alias });
+        selectAliases.set(alias, fieldName);
+        projectionOrder.push(alias);
+      } else {
+        projectionOrder.push(fieldName);
+      }
+    } else if (
+      expr.type === "single_quote_string" ||
+      expr.type === "double_quote_string" ||
+      expr.type === "string"
+    ) {
+      // String literal: 'Manual' AS institution
+      const fieldName = alias ?? String(expr.value);
+      literals.push({ field: fieldName, value: expr.value, type: "string" });
+      projectionOrder.push(fieldName);
+    } else if (expr.type === "number") {
+      // Numeric literal: 0 AS balance
+      const fieldName = alias ?? String(expr.value);
+      literals.push({ field: fieldName, value: expr.value, type: "number" });
+      projectionOrder.push(fieldName);
+    } else if (expr.type === "bool") {
+      const fieldName = alias ?? String(expr.value);
+      literals.push({ field: fieldName, value: expr.value, type: "boolean" });
+      projectionOrder.push(fieldName);
+    } else if (expr.type === "null") {
+      const fieldName = alias ?? "null";
+      literals.push({ field: fieldName, value: null, type: "string" });
+      projectionOrder.push(fieldName);
     }
-    // Other expression types (literals, functions) are ignored for pipeline conversion
   }
 
-  return { selectFields, aggregations, selectAliases };
+  return { selectFields, aggregations, selectAliases, literals, columnMappings, projectionOrder };
 }
 
 /**

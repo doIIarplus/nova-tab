@@ -22,7 +22,7 @@ import { ExportMenu } from "./ExportMenu.js";
 
 type Mode = "visual" | "sql";
 
-export function QueryWorkbench({ onClose }: { onClose: () => void }) {
+export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => void; initialDerivedId?: string }) {
   const [mode, setMode] = useState<Mode>("visual");
   const [sources, setSources] = useState<SelectedSource[]>([]);
   const [timeRange, setTimeRange] = useState<TimeRange>({ preset: "all" });
@@ -38,6 +38,41 @@ export function QueryWorkbench({ onClose }: { onClose: () => void }) {
   const [sqlValidation, setSqlValidation] = useState<SqlValidation | null>(null);
   const lastEditedBy = useRef<"visual" | "sql">("visual");
   const { entries: historyEntries, addEntry: addHistoryEntry, clearHistory } = useQueryHistory();
+
+  // Load derived dataset for editing
+  const [editingDerivedId, setEditingDerivedId] = useState<string | undefined>(initialDerivedId);
+  useEffect(() => {
+    if (!initialDerivedId) return;
+    const ds = useDerivedDatasetStore.getState().datasets.find((d) => d.id === initialDerivedId);
+    if (!ds) return;
+    // Resolve source types
+    const resolvedSources: SelectedSource[] = ds.sources.map((src) => {
+      let type: SelectedSource["type"] = "connector";
+      let displayName = src.alias;
+      if (src.connectorInstanceId.startsWith("manual-")) {
+        type = "manual";
+        const m = useManualDatasetStore.getState().datasets.find((d) => d.id === src.connectorInstanceId);
+        if (m) displayName = m.displayName;
+      } else if (src.connectorInstanceId.startsWith("derived-")) {
+        type = "derived";
+        const d = useDerivedDatasetStore.getState().datasets.find((dd) => dd.id === src.connectorInstanceId);
+        if (d) displayName = d.displayName;
+      } else {
+        const inst = useConnectorStore.getState().instances.find((i) => i.instanceId === src.connectorInstanceId);
+        if (inst) displayName = inst.displayName;
+      }
+      return { id: src.connectorInstanceId, alias: src.alias, type, displayName };
+    });
+    setSources(resolvedSources);
+    if (ds.mode === "sql" && ds.sql) {
+      lastEditedBy.current = "sql"; // prevent visual→SQL sync from overwriting
+      setMode("sql");
+      setSql(ds.sql);
+    } else if (ds.pipeline) {
+      setMode("visual");
+      // Pipeline editing — keep SQL empty, visual query will be set via sync
+    }
+  }, [initialDerivedId]);
 
   // Load source schemas
   const [sourceSchemas, setSourceSchemas] = useState<Map<string, Record<string, DataFieldDescriptor>>>(new Map());
@@ -395,13 +430,30 @@ export function QueryWorkbench({ onClose }: { onClose: () => void }) {
               <QueryHistoryPanel entries={historyEntries} onSelect={handleHistorySelect} onClear={clearHistory} />
             </div>
             <div className="flex items-center gap-2">
+              {editingDerivedId && (
+                <button
+                  onClick={() => {
+                    useDerivedDatasetStore.getState().updateDataset(editingDerivedId, {
+                      sources: sources.map((s) => ({ connectorInstanceId: s.id, alias: s.alias })),
+                      mode: mode === "sql" ? "sql" : "pipeline",
+                      pipeline: mode === "visual" ? buildPipeline() : undefined,
+                      sql: mode === "sql" ? sql : undefined,
+                      outputSchema: result?.fields,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-accent-300 hover:text-accent-100 bg-accent-500/15 hover:bg-accent-500/25 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Save size={12} />
+                  Update Dataset
+                </button>
+              )}
               <button
                 onClick={() => setShowSave(true)}
                 disabled={!result}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 bg-surface-800 hover:bg-surface-750 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
               >
                 <Save size={12} />
-                Save
+                Save As
               </button>
             </div>
           </div>
