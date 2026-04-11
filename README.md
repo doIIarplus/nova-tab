@@ -1,6 +1,6 @@
 # Nova Tab
 
-A powerful, customizable Chrome new tab page extension. Think Momentum, but with a fully pluggable widget system, third-party API integrations, and a data transformation pipeline.
+A powerful, customizable Chrome new tab page extension with a pluggable widget system, third-party API integrations, SQL query workbench, and a data transformation pipeline.
 
 ![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-blue) ![React 19](https://img.shields.io/badge/React-19-61dafb) ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6) ![Tailwind CSS](https://img.shields.io/badge/Tailwind-v4-38bdf8)
 
