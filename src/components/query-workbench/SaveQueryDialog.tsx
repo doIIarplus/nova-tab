@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Save, X, LayoutGrid, Layers } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
@@ -76,7 +77,7 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
   };
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Save query" className="fixed inset-0 z-[300] flex items-center justify-center">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl w-[400px] p-5">
         <div className="flex items-center justify-between mb-4">
@@ -189,6 +190,6 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
           </button>
         </div>
       </div>
-    </div>
+    </DialogOverlay>
   );
 }

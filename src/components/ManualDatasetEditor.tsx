@@ -4,6 +4,8 @@ import { X, Plus, Trash2, GripVertical, Table2, ArrowLeft, Layers, Pencil } from
 import { cn } from "@/lib/cn.js";
 import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
 import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import type { DataFieldDescriptor, NormalizedRecord } from "@/core/types/common.js";
 
 const FIELD_TYPES: { value: DataFieldDescriptor["type"]; label: string }[] = [
@@ -29,7 +31,7 @@ export function ManualDatasetManager({ onClose, onEditDerived }: { onClose: () =
   // Portal to document.body so the modal escapes any CSS containing block
   // (e.g. backdrop-filter on the hamburger menu popover).
   return createPortal(
-    <div className="fixed inset-0 z-[150] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Data sources" className="fixed inset-0 z-[150] flex items-center justify-center">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div
@@ -57,7 +59,7 @@ export function ManualDatasetManager({ onClose, onEditDerived }: { onClose: () =
           />
         )}
       </div>
-    </div>,
+    </DialogOverlay>,
     document.body,
   );
 }
@@ -81,6 +83,7 @@ function ListView({
 }) {
   const derivedDatasets = useDerivedDatasetStore((s) => s.datasets);
   const removeDerived = useDerivedDatasetStore((s) => s.removeDataset);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string; kind: "manual" | "derived" } | null>(null);
 
   return (
     <>
@@ -123,7 +126,7 @@ function ListView({
                     Edit
                   </button>
                   <button
-                    onClick={() => onDelete(ds.id)}
+                    onClick={() => setConfirmDelete({ id: ds.id, name: ds.displayName, kind: "manual" })}
                     className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
                   >
                     <Trash2 size={13} />
@@ -170,7 +173,7 @@ function ListView({
                     </button>
                   )}
                   <button
-                    onClick={() => removeDerived(ds.id)}
+                    onClick={() => setConfirmDelete({ id: ds.id, name: ds.displayName, kind: "derived" })}
                     className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
                   >
                     <Trash2 size={13} />
@@ -191,6 +194,19 @@ function ListView({
           <span>New table</span>
         </button>
       </div>
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Delete ${confirmDelete.kind === "derived" ? "derived dataset" : "table"}?`}
+          message={`This will permanently delete "${confirmDelete.name}" and all its data.`}
+          confirmLabel="Delete"
+          onConfirm={() => {
+            if (confirmDelete.kind === "derived") removeDerived(confirmDelete.id);
+            else onDelete(confirmDelete.id);
+            setConfirmDelete(null);
+          }}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </>
   );
 }

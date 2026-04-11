@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
-import { Search, Settings, Menu, X, ClipboardPaste, BookOpen } from "lucide-react";
+import { Search, Settings, Menu, X, ClipboardPaste, BookOpen, Upload } from "lucide-react";
 import { GridContainer } from "@/grid/GridContainer.js";
 import { WidgetPicker } from "@/components/WidgetPicker.js";
 import { GridConfigPanel } from "@/grid/GridConfigPanel.js";
@@ -10,6 +10,8 @@ import { QueryWorkbench } from "@/components/query-workbench/QueryWorkbench.js";
 import { GlobalSettings } from "@/components/GlobalSettings.js";
 import { WidgetDocsModal } from "@/components/WidgetDocsModal.js";
 import { PageTabs } from "@/components/PageTabs.js";
+import { PageImportModal } from "@/components/PageImportModal.js";
+import { ToastContainer } from "@/components/ui/ToastContainer.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import { useThemeStore } from "@/stores/theme-store.js";
@@ -91,6 +93,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showTables, setShowTables] = useState(false);
   const [showDocs, setShowDocs] = useState(false);
+  const [showImportPage, setShowImportPage] = useState(false);
 
   // Hydrate page security session store (chrome.storage.session)
   const hydratePageSecurity = usePageSecurityStore((s) => s.hydrate);
@@ -228,6 +231,7 @@ export default function App() {
 
       {/* Page tabs — bottom center */}
       <PageTabs />
+      <ToastContainer />
 
       {/* Hamburger menu — bottom right */}
       <div ref={menuRef} style={{ fontSize: "16px" }} className="fixed bottom-6 right-6 z-50">
@@ -258,6 +262,14 @@ export default function App() {
             <div className="h-px bg-surface-700/50 my-0.5" />
             <GridConfigPanel />
             <ThemeToggle />
+            <button
+              onClick={() => { setShowImportPage(true); setMenuOpen(false); }}
+              aria-label="Import page"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+            >
+              <Upload size={16} />
+              <span>Import Page</span>
+            </button>
             <button
               onClick={() => { setShowDocs(true); setMenuOpen(false); }}
               aria-label="Widget documentation"
@@ -298,6 +310,7 @@ export default function App() {
         />
       )}
       {showDocs && <WidgetDocsModal onClose={() => setShowDocs(false)} />}
+      {showImportPage && <PageImportModal onClose={() => setShowImportPage(false)} />}
     </div>
   );
 }

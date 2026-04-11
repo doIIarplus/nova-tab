@@ -8,6 +8,8 @@ import { useConnectorStore } from "@/stores/connector-store.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import { registerAllConnectors } from "@/connectors/index.js";
 import { storeCredential, deleteCredential } from "@/core/auth/token-cache.js";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
+import { useToastStore } from "@/stores/toast-store.js";
 import { setApiKey } from "@/core/auth/api-key-store.js";
 import { authenticateGoogle } from "@/core/auth/oauth-manager.js";
 import type { ConnectorInstanceConfig, StoredCredential } from "@/core/types/connector.js";
@@ -29,6 +31,8 @@ const iconMap: Record<string, React.ReactNode> = {
 export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }) {
   const [open, setOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const addToast = useToastStore((s) => s.addToast);
   const instances = useConnectorStore((s) => s.instances);
   const addInstance = useConnectorStore((s) => s.addInstance);
   const removeInstance = useConnectorStore((s) => s.removeInstance);
@@ -94,9 +98,9 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
                         </p>
                       </div>
                       <button
-                        onClick={() => handleRemoveConnector(inst.instanceId)}
+                        onClick={() => setConfirmRemoveId(inst.instanceId)}
                         aria-label="Remove connector"
-                        className="p-1 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+                        className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
                       >
                         <Trash2 size={12} />
                       </button>
@@ -152,6 +156,15 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
         </>
       )}
 
+      {confirmRemoveId && (
+        <ConfirmDialog
+          title="Remove connector?"
+          message={`This will remove "${instances.find((i) => i.instanceId === confirmRemoveId)?.displayName}" and its cached data.`}
+          confirmLabel="Remove"
+          onConfirm={() => { handleRemoveConnector(confirmRemoveId); setConfirmRemoveId(null); addToast("Connector removed", "info"); }}
+          onCancel={() => setConfirmRemoveId(null)}
+        />
+      )}
     </div>
   );
 }

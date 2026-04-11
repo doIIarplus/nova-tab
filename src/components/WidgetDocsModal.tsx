@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X, Database, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import {
   WIDGET_DOCS,
   DOC_CATEGORIES,
@@ -20,7 +21,7 @@ export function WidgetDocsModal({ onClose, initialWidgetId }: Props) {
   const selected = WIDGET_DOCS.find((d) => d.id === selectedId) ?? null;
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Widget documentation" className="fixed inset-0 z-[9999] flex items-center justify-center">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
@@ -101,7 +102,7 @@ export function WidgetDocsModal({ onClose, initialWidgetId }: Props) {
           <X size={16} />
         </button>
       </div>
-    </div>
+    </DialogOverlay>
   );
 }
 

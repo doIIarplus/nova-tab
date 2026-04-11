@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import type { WidgetConfig, WidgetStyle } from "@/core/types/widget.js";
 import type { DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformStep } from "@/core/types/transform.js";
@@ -98,7 +99,7 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
   ];
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Widget Settings" className="fixed inset-0 z-[200] flex items-center justify-center">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl w-[540px] max-w-[95vw] max-h-[85vh] flex flex-col">
         {/* Header */}
@@ -356,7 +357,7 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
           border-color: oklch(0.65 0.18 250 / 0.5);
         }
       `}</style>
-    </div>
+    </DialogOverlay>
   );
 }
 

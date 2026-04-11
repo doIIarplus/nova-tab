@@ -3,6 +3,7 @@ import { X, RotateCcw, Moon, Sun, Monitor, Image } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useThemeStore, type ThemeMode } from "@/stores/theme-store.js";
 import { APP_THEMES } from "@/core/themes/app-themes.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 
 const SCALE_PRESETS = [
   { label: "XS", value: 0.75 },
@@ -56,7 +57,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Settings" className="fixed inset-0 z-[200] flex items-center justify-center">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl w-[500px] max-w-[95vw] max-h-[85vh] flex flex-col">
         {/* Header */}
@@ -305,6 +306,6 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </DialogOverlay>
   );
 }

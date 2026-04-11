@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import {
   Lock,
   KeyRound,
@@ -209,7 +210,7 @@ export function PageLockSetupModal({
   if (loading) return null;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
+    <DialogOverlay onClose={onClose} label="Page lock setup" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 max-h-[90vh] overflow-y-auto">
         {/* Header */}
@@ -531,6 +532,6 @@ export function PageLockSetupModal({
           </div>
         )}
       </div>
-    </div>
+    </DialogOverlay>
   );
 }

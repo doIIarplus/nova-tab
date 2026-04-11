@@ -1,8 +1,10 @@
 import { LineChart, Line, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
 
 export function NumberCard({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const valueField = (options.valueField as string) ?? Object.keys(data?.fields ?? {})[0] ?? "";
   const format = (options.format as string) ?? "number";
   const prefix = (options.prefix as string) ?? "";
@@ -49,7 +51,7 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
     ? sparklineData[sparklineData.length - 1]!.v >= sparklineData[0]!.v
       ? "#22c55e"
       : "#ef4444"
-    : "#6366f1";
+    : chart.tick.fill;
 
   return (
     <div className="h-full flex flex-col items-center justify-center gap-1 relative">

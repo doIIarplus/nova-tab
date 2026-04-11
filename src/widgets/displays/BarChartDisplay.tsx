@@ -11,10 +11,12 @@ import {
   LabelList,
 } from "recharts";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
 
 const DEFAULT_COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
 
 export function BarChartDisplay({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-surface-500 text-sm">
@@ -59,16 +61,16 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
             data={data.rows as Record<string, unknown>[]}
             margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+            <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
             <XAxis
               dataKey={xField}
-              tick={{ fill: "#9ca3af", fontSize: 11 }}
-              axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+              tick={chart.tick}
+              axisLine={chart.axisLine}
               tickLine={false}
             />
             <YAxis
               yAxisId="left-0"
-              tick={{ fill: "#9ca3af", fontSize: 11 }}
+              tick={chart.tick}
               axisLine={false}
               tickLine={false}
               width={40}
@@ -77,25 +79,15 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
               <YAxis
                 yAxisId="right"
                 orientation="right"
-                tick={{ fill: "#9ca3af", fontSize: 11 }}
+                tick={chart.tick}
                 axisLine={false}
                 tickLine={false}
                 width={40}
               />
             )}
-            <Tooltip
-              contentStyle={{
-                background: "rgba(15,15,25,0.95)",
-                border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 8,
-                color: "#e5e7eb",
-                fontSize: 12,
-              }}
-            />
+            <Tooltip contentStyle={chart.tooltip} />
             {showLegend && (
-              <Legend
-                wrapperStyle={{ fontSize: 11, color: "#9ca3af" }}
-              />
+              <Legend wrapperStyle={chart.legend} />
             )}
             {targets.map((t, i) => (
               <ReferenceLine
@@ -126,7 +118,7 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
                   <LabelList
                     dataKey={field}
                     position="top"
-                    style={{ fill: "#9ca3af", fontSize: 10 }}
+                    style={chart.label}
                   />
                 )}
               </Bar>

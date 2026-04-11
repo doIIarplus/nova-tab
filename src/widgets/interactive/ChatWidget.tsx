@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
 import {
   Send,
   Loader2,
@@ -272,6 +273,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [apiKey, setApiKeyState] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [keyInput, setKeyInput] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [showKeyEditor, setShowKeyEditor] = useState(false);
@@ -676,7 +678,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      deleteConversation(conv.id);
+                      setConfirmDeleteId(conv.id);
                     }}
                     className="p-1 rounded text-surface-600 hover:text-red-400 opacity-0 group-hover/conv:opacity-100 transition-all cursor-pointer"
                     title="Delete"
@@ -862,6 +864,16 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
           </p>
         )}
       </div>
+      {confirmDeleteId && createPortal(
+        <ConfirmDialog
+          title="Delete conversation?"
+          message="This conversation and all its messages will be permanently deleted."
+          confirmLabel="Delete"
+          onConfirm={() => { deleteConversation(confirmDeleteId); setConfirmDeleteId(null); }}
+          onCancel={() => setConfirmDeleteId(null)}
+        />,
+        document.body,
+      )}
     </div>
   );
 }

@@ -6,6 +6,8 @@ import type { WidgetConfig } from "@/core/types/widget.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { WidgetSettingsPanel } from "@/widgets/settings-panel/WidgetSettingsPanel.js";
 import { useWidgetData } from "@/widgets/base/useWidgetData.js";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
+import { useToastStore } from "@/stores/toast-store.js";
 
 import { ClockWidget } from "@/widgets/displays/ClockWidget.js";
 import { QuickLinksWidget } from "@/widgets/displays/QuickLinksWidget.js";
@@ -205,6 +207,12 @@ function WidgetFrame({
   children: ReactNode;
 }) {
   const [showSettings, setShowSettings] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const addToast = useToastStore((s) => s.addToast);
+
+  const handleCopy = () => { onCopy(); addToast("Widget copied to clipboard", "success"); };
+  const handleDuplicate = () => { onDuplicate(); addToast("Widget duplicated", "success"); };
+  const handleRemove = () => { setConfirmRemove(false); onRemove(); addToast("Widget removed", "info"); };
 
   return (
     <>
@@ -221,8 +229,8 @@ function WidgetFrame({
         }}
       >
         {showHeader && (
-          <div className="flex items-center gap-1 px-3 py-2 border-b border-surface-800/50">
-            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-0.5 -ml-1 text-surface-500 hover:text-surface-300">
+          <div className="flex items-center gap-0.5 px-2 py-1 border-b border-surface-800/50">
+            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-surface-500 hover:text-surface-300">
               <GripVertical size={14} />
             </div>
             <span
@@ -236,75 +244,75 @@ function WidgetFrame({
               <button
                 onClick={onRefresh}
                 aria-label="Refresh"
-                className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+                className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
               >
                 <RefreshCw size={12} />
               </button>
             )}
             <button
-              onClick={onCopy}
+              onClick={handleCopy}
               aria-label="Copy widget"
               title="Copy"
-              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <Copy size={12} />
             </button>
             <button
-              onClick={onDuplicate}
+              onClick={handleDuplicate}
               aria-label="Duplicate widget"
               title="Duplicate"
-              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <CopyPlus size={12} />
             </button>
             <button
               onClick={() => setShowSettings(true)}
               aria-label="Settings"
-              className="p-0.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <Settings size={12} />
             </button>
             <button
-              onClick={onRemove}
+              onClick={() => setConfirmRemove(true)}
               aria-label="Remove widget"
-              className="p-0.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
             >
               <X size={12} />
             </button>
           </div>
         )}
         {!showHeader && (
-          <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg px-1 py-0.5">
-            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1 text-surface-500 hover:text-surface-200 transition-colors" aria-label="Drag to move">
+          <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 focus-within:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg px-0.5 py-0.5">
+            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 text-surface-500 hover:text-surface-200 transition-colors" aria-label="Drag to move">
               <GripVertical size={12} />
             </div>
             <button
-              onClick={onCopy}
+              onClick={handleCopy}
               aria-label="Copy widget"
               title="Copy"
-              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <Copy size={12} />
             </button>
             <button
-              onClick={onDuplicate}
+              onClick={handleDuplicate}
               aria-label="Duplicate widget"
               title="Duplicate"
-              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <CopyPlus size={12} />
             </button>
             <button
               onClick={() => setShowSettings(true)}
               aria-label="Settings"
-              className="p-1 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
             >
               <Settings size={12} />
             </button>
             <button
-              onClick={onRemove}
+              onClick={() => setConfirmRemove(true)}
               aria-label="Remove widget"
-              className="p-1 text-surface-500 hover:text-red-400 transition-colors cursor-pointer"
+              className="p-1.5 text-surface-500 hover:text-red-400 transition-colors cursor-pointer"
             >
               <X size={12} />
             </button>
@@ -316,6 +324,16 @@ function WidgetFrame({
         <WidgetSettingsPanel
           config={config}
           onClose={() => setShowSettings(false)}
+        />,
+        document.body,
+      )}
+      {confirmRemove && createPortal(
+        <ConfirmDialog
+          title="Remove widget?"
+          message={`This will remove "${config.title}" from the dashboard.`}
+          confirmLabel="Remove"
+          onConfirm={handleRemove}
+          onCancel={() => setConfirmRemove(false)}
         />,
         document.body,
       )}

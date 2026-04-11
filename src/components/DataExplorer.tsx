@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import {
   Database, X, RefreshCw, ChevronRight, AlertCircle, CheckCircle2,
   Clock, Table, List, BarChart3, LineChart, PieChart, Calendar,
@@ -112,7 +113,7 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
   }, [instances, selected]);
 
   return (
-    <div className="fixed inset-0 z-[200] flex">
+    <DialogOverlay onClose={onClose} label="Data Explorer" className="fixed inset-0 z-[200] flex">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div className="relative m-4 flex flex-1 bg-surface-950 border border-surface-700/50 rounded-2xl shadow-2xl overflow-hidden">
@@ -228,7 +229,7 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </div>
-    </div>
+    </DialogOverlay>
   );
 }
 

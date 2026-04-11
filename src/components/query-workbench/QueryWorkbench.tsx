@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Database, X, Play, Code, Rows3, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { getStoredData, useConnectorStore } from "@/stores/connector-store.js";
 import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
 import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
@@ -332,7 +333,7 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
 
   return (
     <>
-      <div className="fixed inset-0 z-[200] flex">
+      <DialogOverlay onClose={onClose} label="Query Workbench" className="fixed inset-0 z-[200] flex">
         <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
         <div className="relative m-4 flex flex-1 bg-surface-950 border border-surface-700/50 rounded-2xl shadow-2xl overflow-hidden flex-col">
@@ -458,7 +459,7 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
             </div>
           </div>
         </div>
-      </div>
+      </DialogOverlay>
 
       {showSave && (
         <SaveQueryDialog

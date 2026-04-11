@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Lock, KeyRound, ShieldCheck, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { getPageLockConfig, setPageLockConfig } from "@/core/auth/page-lock-store.js";
 import { sha256 } from "@/core/auth/page-lock-crypto.js";
 import { usePageSecurityStore } from "@/stores/page-security-store.js";
@@ -117,7 +118,7 @@ export function PageUnlockModal({
       : "6-digit code";
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
+    <DialogOverlay onClose={onClose} label="Unlock page" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cn(
@@ -222,6 +223,6 @@ export function PageUnlockModal({
           20%, 40%, 60%, 80% { transform: translateX(4px); }
         }
       `}</style>
-    </div>
+    </DialogOverlay>
   );
 }

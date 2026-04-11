@@ -7,6 +7,7 @@ import {
   Legend,
 } from "recharts";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
 
 const DEFAULT_COLORS = [
   "#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6",
@@ -14,6 +15,7 @@ const DEFAULT_COLORS = [
 ];
 
 export function PieChartDisplay({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-surface-500 text-sm">
@@ -55,25 +57,15 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
             innerRadius="45%"
             paddingAngle={2}
             strokeWidth={0}
-            label={showDataLabels ? { fill: "#9ca3af", fontSize: 10 } : false}
+            label={showDataLabels ? chart.label : false}
           >
             {chartData.map((_, i) => (
               <Cell key={i} fill={colors[i % colors.length]} />
             ))}
           </Pie>
-          <Tooltip
-            contentStyle={{
-              background: "rgba(15,15,25,0.95)",
-              border: "1px solid rgba(255,255,255,0.1)",
-              borderRadius: 8,
-              color: "#e5e7eb",
-              fontSize: 12,
-            }}
-          />
+          <Tooltip contentStyle={chart.tooltip} />
           {showLegend && (
-            <Legend
-              wrapperStyle={{ fontSize: 11, color: "#9ca3af" }}
-            />
+            <Legend wrapperStyle={chart.legend} />
           )}
         </PieChart>
       </ResponsiveContainer>

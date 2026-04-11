@@ -107,6 +107,12 @@ body {
   background: oklch(0.45 0.03 260 / 0.6);
 }
 
+/* Toast entrance animation */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
