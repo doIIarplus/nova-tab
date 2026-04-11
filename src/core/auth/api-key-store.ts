@@ -1,10 +1,12 @@
+import { encryptValue, decryptValue, isEncryptedValue } from "@/core/crypto/vault.js";
+
 const STORAGE_PREFIX = "apikey:";
 
-function getStorage() {
-  if (typeof chrome !== "undefined" && chrome.storage) {
-    return chrome.storage.local;
+function getStorage(): chrome.storage.LocalStorageArea {
+  if (typeof chrome === "undefined" || !chrome.storage) {
+    throw new Error("chrome.storage is required — API keys cannot be stored outside the extension context");
   }
-  return null;
+  return chrome.storage.local;
 }
 
 export async function setApiKey(
@@ -12,31 +14,31 @@ export async function setApiKey(
   key: string,
 ): Promise<void> {
   const storage = getStorage();
-  if (storage) {
-    await storage.set({ [STORAGE_PREFIX + service]: key });
-  } else {
-    localStorage.setItem(STORAGE_PREFIX + service, key);
-  }
+  const value = await encryptValue(key);
+  await storage.set({ [STORAGE_PREFIX + service]: value });
 }
 
 export async function getApiKey(
   service: string,
 ): Promise<string | null> {
   const storage = getStorage();
-  if (storage) {
-    const result = await storage.get(STORAGE_PREFIX + service);
-    return (result[STORAGE_PREFIX + service] as string) ?? null;
+  const result = await storage.get(STORAGE_PREFIX + service);
+  const raw = result[STORAGE_PREFIX + service];
+  if (!raw) return null;
+
+  // Encrypted value
+  if (isEncryptedValue(raw)) {
+    const plaintext = await decryptValue(raw);
+    return plaintext;
   }
-  return localStorage.getItem(STORAGE_PREFIX + service);
+
+  // Legacy unencrypted string
+  return raw as string;
 }
 
 export async function deleteApiKey(service: string): Promise<void> {
   const storage = getStorage();
-  if (storage) {
-    await storage.remove(STORAGE_PREFIX + service);
-  } else {
-    localStorage.removeItem(STORAGE_PREFIX + service);
-  }
+  await storage.remove(STORAGE_PREFIX + service);
 }
 
 export async function hasApiKey(service: string): Promise<boolean> {

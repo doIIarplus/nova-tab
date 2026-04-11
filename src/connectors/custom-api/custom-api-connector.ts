@@ -91,10 +91,40 @@ export class CustomApiConnector extends BaseConnector {
       };
     }
 
+    // Validate URL protocol — enforce HTTPS except for localhost development
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" && !parsed.hostname.match(/^(localhost|127\.0\.0\.1)$/)) {
+        return {
+          success: false,
+          data: emptyDataset("custom-api", ""),
+          error: { code: "CONFIG_INVALID", message: "Only HTTPS URLs are allowed (except localhost)" },
+          metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
+        };
+      }
+    } catch {
+      return {
+        success: false,
+        data: emptyDataset("custom-api", ""),
+        error: { code: "CONFIG_INVALID", message: "Invalid URL" },
+        metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
+      };
+    }
+
+    // Header safety: block sensitive headers that could be used for credential exfiltration
+    const BLOCKED_HEADERS = new Set([
+      "cookie", "set-cookie", "x-forwarded-for", "x-forwarded-host",
+      "x-forwarded-proto", "proxy-authorization", "host", "origin", "referer",
+    ]);
+
     let extraHeaders: Record<string, string> = {};
     if (options.headers) {
       try {
-        extraHeaders = JSON.parse(options.headers as string);
+        const parsed = JSON.parse(options.headers as string);
+        for (const [key, value] of Object.entries(parsed)) {
+          if (BLOCKED_HEADERS.has(key.toLowerCase())) continue;
+          extraHeaders[key] = String(value);
+        }
       } catch {
         return {
           success: false,

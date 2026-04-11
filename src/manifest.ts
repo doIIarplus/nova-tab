@@ -1,5 +1,9 @@
 import { defineManifest } from "@crxjs/vite-plugin";
 
+const googleClientId =
+  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID) ||
+  "588774409717-qo2a456udjcp91g3ae1kg3ib76n5sp4n.apps.googleusercontent.com";
+
 export default defineManifest({
   manifest_version: 3,
   name: "Nova Tab",
@@ -42,8 +46,12 @@ export default defineManifest({
     "https://*/*",
   ],
 
+  content_security_policy: {
+    extension_pages: "script-src 'self'; object-src 'self';",
+  },
+
   oauth2: {
-    client_id: "588774409717-qo2a456udjcp91g3ae1kg3ib76n5sp4n.apps.googleusercontent.com",
+    client_id: googleClientId,
     scopes: [
       "https://www.googleapis.com/auth/gmail.readonly",
       "https://www.googleapis.com/auth/calendar",

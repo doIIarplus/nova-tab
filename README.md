@@ -304,4 +304,4 @@ Connect to any JSON endpoint. Configure URL, method, headers, response path (dot
 
 ## License
 
-Private project.
+MIT License - see [LICENSE](LICENSE) for details.

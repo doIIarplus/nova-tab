@@ -11,7 +11,8 @@ const DATA_PREFIX = "data:";
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") {
-    console.log("[Nova Tab] Extension installed");
+    // Fresh install — clear any stale data from a previous installation
+    chrome.storage.local.clear();
   }
   scheduleAllConnectors();
 });
@@ -27,7 +28,13 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   await executeFetch(instanceId);
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only accept messages from this extension
+  if (sender.id !== chrome.runtime.id) {
+    sendResponse({ ok: false, error: "Untrusted sender" });
+    return true;
+  }
+
   if (message.type === "REFRESH_CONNECTOR" && message.instanceId) {
     // Accept optional config in payload to avoid race condition with Zustand persist
     executeFetch(message.instanceId as string, message.config as ConnectorInstanceConfig | undefined).then(() =>

@@ -8,6 +8,7 @@ import { WidgetSettingsPanel } from "@/widgets/settings-panel/WidgetSettingsPane
 import { useWidgetData } from "@/widgets/base/useWidgetData.js";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
 import { useToastStore } from "@/stores/toast-store.js";
+import { ErrorBoundary } from "@/components/ErrorBoundary.js";
 
 import { ClockWidget } from "@/widgets/displays/ClockWidget.js";
 import { QuickLinksWidget } from "@/widgets/displays/QuickLinksWidget.js";
@@ -103,7 +104,9 @@ export function WidgetShell({ config }: WidgetShellProps) {
     return (
       <WidgetFrame config={config} showHeader={showHeader} onRemove={() => removeWidget(config.instanceId)} onCopy={() => copyWidget(config.instanceId)} onDuplicate={() => duplicateWidget(config.instanceId)}>
         <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
-          <StaticComponent config={config} />
+          <ErrorBoundary fallbackLabel={config.title}>
+            <StaticComponent config={config} />
+          </ErrorBoundary>
         </div>
       </WidgetFrame>
     );
@@ -142,7 +145,7 @@ function DataWidgetShell({
   onCopy: () => void;
   onDuplicate: () => void;
 }) {
-  const { data, dataStatus, isLoading, refetch } = useWidgetData(config);
+  const { data, dataStatus, isLoading, errors, refetch } = useWidgetData(config);
   const updateWidget = useWidgetStore((s) => s.updateWidget);
   const DataComponent = dataWidgets[config.displayTypeId];
 
@@ -166,22 +169,31 @@ function DataWidgetShell({
       onRefresh={refetch}
     >
       <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
-        {DataComponent ? (
-          <DataComponent
-            config={config}
-            data={data}
-            options={config.displayOptions}
-            dataStatus={dataStatus}
-            dimensions={dimensions}
-            isEditing={false}
-            onRequestRefresh={refetch}
-            onUpdateOption={handleUpdateOption}
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-            Unknown display: {config.displayTypeId}
-          </div>
-        )}
+        <ErrorBoundary fallbackLabel={config.title}>
+          {dataStatus === "error" && !data && errors.length > 0 ? (
+            <div className="h-full flex flex-col items-center justify-center gap-1 text-center p-2">
+              <p className="text-xs text-red-400">Data error</p>
+              <p className="text-[10px] text-surface-500 max-w-[250px] line-clamp-3">
+                {errors[0]?.message}
+              </p>
+            </div>
+          ) : DataComponent ? (
+            <DataComponent
+              config={config}
+              data={data}
+              options={config.displayOptions}
+              dataStatus={dataStatus}
+              dimensions={dimensions}
+              isEditing={false}
+              onRequestRefresh={refetch}
+              onUpdateOption={handleUpdateOption}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center text-surface-500 text-sm">
+              Unknown display: {config.displayTypeId}
+            </div>
+          )}
+        </ErrorBoundary>
       </div>
     </WidgetFrame>
   );

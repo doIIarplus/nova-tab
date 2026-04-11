@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { WidgetConfig } from "@/core/types/widget.js";
 import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
@@ -45,6 +45,8 @@ export function useWidgetData(config: WidgetConfig) {
     })),
   });
 
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+
   const data = useMemo<DataTable | null>(() => {
     const tables = new Map<string, DataTable>();
     for (let i = 0; i < config.dataSources.length; i++) {
@@ -56,25 +58,38 @@ export function useWidgetData(config: WidgetConfig) {
       }
     }
 
-    if (tables.size === 0 && config.dataSources.length > 0) return null;
-    if (tables.size === 0) return { fields: {}, rows: [] };
+    if (tables.size === 0 && config.dataSources.length > 0) {
+      setPipelineError(null);
+      return null;
+    }
+    if (tables.size === 0) {
+      setPipelineError(null);
+      return { fields: {}, rows: [] };
+    }
 
     try {
-      return executePipeline(tables, config.pipeline);
+      const result = executePipeline(tables, config.pipeline);
+      setPipelineError(null);
+      return result;
     } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown pipeline error";
       console.error("[useWidgetData] Pipeline error:", e);
+      setPipelineError(msg);
       return null;
     }
   }, [queries.map((q) => q.data), config.pipeline]);
 
   const isLoading = queries.some((q) => q.isLoading);
-  const isError = queries.some((q) => q.isError);
-  const errors = queries
-    .filter((q) => q.error)
-    .map((q, i) => ({
-      message: q.error?.message ?? "Unknown error",
-      connectorInstanceId: config.dataSources[i]?.connectorInstanceId,
-    }));
+  const isError = queries.some((q) => q.isError) || pipelineError !== null;
+  const errors = [
+    ...queries
+      .filter((q) => q.error)
+      .map((q, i) => ({
+        message: q.error?.message ?? "Unknown error",
+        connectorInstanceId: config.dataSources[i]?.connectorInstanceId,
+      })),
+    ...(pipelineError ? [{ message: `Pipeline: ${pipelineError}` }] : []),
+  ];
 
   const dataStatus = isLoading
     ? ("loading" as const)

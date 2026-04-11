@@ -13,44 +13,31 @@ export interface PageLockConfig {
   recoveryCodes?: string[];
 }
 
-function getStorage() {
-  if (typeof chrome !== "undefined" && chrome.storage) return chrome.storage.local;
-  return null;
+function getStorage(): chrome.storage.LocalStorageArea {
+  if (typeof chrome === "undefined" || !chrome.storage) {
+    throw new Error("chrome.storage is required — page lock config cannot be stored outside the extension context");
+  }
+  return chrome.storage.local;
 }
 
 export async function getPageLockConfig(
   pageId: string,
 ): Promise<PageLockConfig | null> {
   const storage = getStorage();
-  if (storage) {
-    const result = await storage.get(STORAGE_PREFIX + pageId);
-    return (result[STORAGE_PREFIX + pageId] as PageLockConfig) ?? null;
-  }
-  const raw = localStorage.getItem(STORAGE_PREFIX + pageId);
-  return raw ? JSON.parse(raw) : null;
+  const result = await storage.get(STORAGE_PREFIX + pageId);
+  return (result[STORAGE_PREFIX + pageId] as PageLockConfig) ?? null;
 }
 
 export async function setPageLockConfig(
   config: PageLockConfig,
 ): Promise<void> {
   const storage = getStorage();
-  if (storage) {
-    await storage.set({ [STORAGE_PREFIX + config.pageId]: config });
-  } else {
-    localStorage.setItem(
-      STORAGE_PREFIX + config.pageId,
-      JSON.stringify(config),
-    );
-  }
+  await storage.set({ [STORAGE_PREFIX + config.pageId]: config });
 }
 
 export async function deletePageLockConfig(
   pageId: string,
 ): Promise<void> {
   const storage = getStorage();
-  if (storage) {
-    await storage.remove(STORAGE_PREFIX + pageId);
-  } else {
-    localStorage.removeItem(STORAGE_PREFIX + pageId);
-  }
+  await storage.remove(STORAGE_PREFIX + pageId);
 }

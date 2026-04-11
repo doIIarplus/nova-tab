@@ -1,9 +1,12 @@
-import { useState } from "react";
-import { X, RotateCcw, Moon, Sun, Monitor, Image } from "lucide-react";
+import { useState, useEffect } from "react";
+import { X, RotateCcw, Moon, Sun, Monitor, Image, Shield, ShieldCheck, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useThemeStore, type ThemeMode } from "@/stores/theme-store.js";
 import { APP_THEMES } from "@/core/themes/app-themes.js";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
+import { isVaultConfigured, setupVault, removeVault, migrateCredentials } from "@/core/crypto/vault.js";
+import { useToastStore } from "@/stores/toast-store.js";
+import { getStorageUsage, type StorageUsage } from "@/core/storage/quota.js";
 
 const SCALE_PRESETS = [
   { label: "XS", value: 0.75 },
@@ -32,10 +35,11 @@ const MODE_OPTIONS: { id: ThemeMode; icon: typeof Moon; label: string }[] = [
   { id: "system", icon: Monitor, label: "System" },
 ];
 
-type SettingsTab = "appearance" | "typography" | "background";
+type SettingsTab = "appearance" | "typography" | "background" | "security";
 
 export function GlobalSettings({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>("appearance");
+  const addToast = useToastStore((s) => s.addToast);
 
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
@@ -54,6 +58,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
     { id: "appearance", label: "Appearance" },
     { id: "typography", label: "Typography" },
     { id: "background", label: "Background" },
+    { id: "security", label: "Security" },
   ];
 
   return (
@@ -294,6 +299,8 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
               )}
             </>
           )}
+
+          {tab === "security" && <SecurityTab addToast={addToast} />}
         </div>
 
         {/* Footer */}
@@ -308,4 +315,152 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
       </div>
     </DialogOverlay>
   );
+}
+
+// ─── Security Tab ───────────────────────────────────────
+
+function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "error" | "info") => void }) {
+  const [vaultEnabled, setVaultEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+
+  useEffect(() => {
+    isVaultConfigured().then(setVaultEnabled).catch(() => setVaultEnabled(false));
+    getStorageUsage().then(setUsage).catch(() => {});
+  }, []);
+
+  async function handleEnable() {
+    setBusy(true);
+    try {
+      await setupVault();
+      await migrateCredentials();
+      setVaultEnabled(true);
+      addToast("Encryption enabled — credentials are now encrypted", "success");
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : "Failed to set up vault", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDisable() {
+    setBusy(true);
+    try {
+      await removeVault();
+      setVaultEnabled(false);
+      addToast("Encryption removed — credentials are stored in plaintext", "info");
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : "Failed to remove vault", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <label className="text-[11px] text-surface-500 mb-2 block">Credential Encryption</label>
+        <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            {vaultEnabled ? (
+              <ShieldCheck size={20} className="text-green-400 mt-0.5 shrink-0" />
+            ) : (
+              <Shield size={20} className="text-surface-500 mt-0.5 shrink-0" />
+            )}
+            <div className="flex-1">
+              <p className="text-sm font-medium text-surface-200">
+                {vaultEnabled === null ? "Checking..." : vaultEnabled ? "Encryption enabled" : "Encryption disabled"}
+              </p>
+              <p className="text-xs text-surface-500 mt-1">
+                {vaultEnabled
+                  ? "API keys and tokens are encrypted with AES-256-GCM. You'll authenticate with your passkey once per browser session to unlock."
+                  : "Enable encryption to protect API keys and credentials stored by connectors. Uses a passkey (fingerprint, Face ID, or Windows Hello) for authentication."}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-surface-700/50">
+            {vaultEnabled === null ? (
+              <Loader2 size={16} className="text-surface-500 animate-spin" />
+            ) : vaultEnabled ? (
+              <button
+                onClick={handleDisable}
+                disabled={busy}
+                className="flex items-center gap-2 px-3 py-1.5 text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <Shield size={14} />}
+                Remove encryption
+              </button>
+            ) : (
+              <button
+                onClick={handleEnable}
+                disabled={busy}
+                className="flex items-center gap-2 px-3 py-1.5 text-xs text-accent-400 hover:text-accent-300 bg-accent-500/10 hover:bg-accent-500/20 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+                Enable encryption with passkey
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <p className="text-[10px] text-surface-600 leading-relaxed">
+        Encryption protects credentials at rest in browser storage. The encryption key is derived from your passkey
+        using the WebAuthn PRF extension and stored only in session memory, which is cleared when the browser closes.
+        Requires a platform authenticator that supports PRF (most modern devices do).
+      </p>
+
+      {/* Storage Usage */}
+      <div>
+        <label className="text-[11px] text-surface-500 mb-2 block">Storage Usage</label>
+        {usage ? (
+          <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4 space-y-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm font-medium text-surface-200">{usage.formatted}</span>
+              <span className="text-xs text-surface-500">{usage.keyCount} keys</span>
+            </div>
+
+            {/* Progress bar */}
+            <div className="h-1.5 bg-surface-700/50 rounded-full overflow-hidden">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  usage.percentUsed > 80 ? "bg-red-400" : usage.percentUsed > 50 ? "bg-yellow-400" : "bg-accent-500",
+                )}
+                style={{ width: `${Math.min(usage.percentUsed, 100)}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-surface-600">
+              {usage.percentUsed < 0.1 ? "<0.1" : usage.percentUsed.toFixed(1)}% of 512 MB soft limit
+            </p>
+
+            {/* Breakdown */}
+            {usage.breakdown.length > 0 && (
+              <div className="pt-2 border-t border-surface-700/50 space-y-1">
+                {usage.breakdown.slice(0, 8).map((entry) => (
+                  <div key={entry.prefix} className="flex items-center justify-between text-[11px]">
+                    <span className="text-surface-400 font-mono">{entry.prefix}</span>
+                    <span className="text-surface-500">
+                      {entry.count} key{entry.count !== 1 ? "s" : ""} · {formatBreakdownBytes(entry.bytes)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4 flex items-center justify-center">
+            <Loader2 size={16} className="text-surface-500 animate-spin" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function formatBreakdownBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

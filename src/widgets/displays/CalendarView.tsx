@@ -19,42 +19,20 @@ function stripHtml(html: string): string {
   return doc.body.textContent ?? "";
 }
 
-/** Sanitize HTML: keep only safe inline/block tags, strip scripts and event handlers */
+import DOMPurify from "dompurify";
+
+/** Sanitize HTML using DOMPurify — keeps safe inline/block tags, strips scripts and event handlers */
 function sanitizeHtml(html: string): string {
-  // Convert plain newlines to <br> so they survive DOM parsing
   const withBreaks = html.replace(/\r?\n/g, "<br>");
-  const doc = new DOMParser().parseFromString(withBreaks, "text/html");
-  const allowed = new Set([
-    "B", "I", "U", "STRONG", "EM", "BR", "P", "A", "UL", "OL", "LI",
-    "SPAN", "DIV", "H1", "H2", "H3", "H4", "BLOCKQUOTE", "CODE", "PRE",
-  ]);
-  function clean(node: Node): void {
-    const children = Array.from(node.childNodes);
-    for (const child of children) {
-      if (child.nodeType === Node.ELEMENT_NODE) {
-        const el = child as Element;
-        if (!allowed.has(el.tagName)) {
-          // Replace with its text content
-          el.replaceWith(document.createTextNode(el.textContent ?? ""));
-          continue;
-        }
-        // Remove all event handler attributes and dangerous attrs
-        for (const attr of Array.from(el.attributes)) {
-          if (attr.name.startsWith("on") || attr.name === "style" || attr.name === "class") {
-            el.removeAttribute(attr.name);
-          }
-        }
-        // For <a> tags, force target="_blank" and rel
-        if (el.tagName === "A") {
-          el.setAttribute("target", "_blank");
-          el.setAttribute("rel", "noopener noreferrer");
-        }
-        clean(el);
-      }
-    }
-  }
-  clean(doc.body);
-  return doc.body.innerHTML;
+  return DOMPurify.sanitize(withBreaks, {
+    ALLOWED_TAGS: [
+      "b", "i", "u", "strong", "em", "br", "p", "a", "ul", "ol", "li",
+      "span", "div", "h1", "h2", "h3", "h4", "blockquote", "code", "pre",
+    ],
+    ALLOWED_ATTR: ["href", "target", "rel"],
+    ADD_ATTR: ["target"],
+    FORCE_BODY: true,
+  });
 }
 
 interface CalEvent {
