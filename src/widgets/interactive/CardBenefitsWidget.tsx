@@ -166,17 +166,30 @@ async function loadState(instanceId: string): Promise<BenefitsState> {
   const storage = getStorage();
   if (storage) {
     const result = await storage.get(key);
-    return (result[key] as BenefitsState) ?? { selectedCards: [], usage: {} };
+    const raw = result[key];
+    if (!raw) return { selectedCards: [], usage: {} };
+
+    // Encrypted value — decrypt first
+    if (typeof raw === "object" && raw !== null && (raw as any).__encrypted) {
+      const { decryptValue } = await import("@/core/crypto/vault.js");
+      const plaintext = await decryptValue(raw);
+      if (!plaintext) return { selectedCards: [], usage: {} };
+      try { return JSON.parse(plaintext) as BenefitsState; } catch { return { selectedCards: [], usage: {} }; }
+    }
+
+    return raw as BenefitsState;
   }
-  const raw = localStorage.getItem(key);
-  return raw ? JSON.parse(raw) : { selectedCards: [], usage: {} };
+  const local = localStorage.getItem(key);
+  return local ? JSON.parse(local) : { selectedCards: [], usage: {} };
 }
 
 async function saveState(instanceId: string, state: BenefitsState): Promise<void> {
   const key = stateKey(instanceId);
   const storage = getStorage();
   if (storage) {
-    await storage.set({ [key]: state });
+    const { encryptValue } = await import("@/core/crypto/vault.js");
+    const value = await encryptValue(JSON.stringify(state));
+    await storage.set({ [key]: value });
   } else {
     localStorage.setItem(key, JSON.stringify(state));
   }

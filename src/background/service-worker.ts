@@ -9,11 +9,10 @@ const ALARM_PREFIX = "fetch:";
 const INSTANCE_STORAGE_KEY = "nova-tab-connectors";
 const DATA_PREFIX = "data:";
 
-chrome.runtime.onInstalled.addListener((details) => {
-  if (details.reason === "install") {
-    // Fresh install — clear any stale data from a previous installation
-    chrome.storage.local.clear();
-  }
+// Allow extension pages (newtab) to access session storage
+chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+
+chrome.runtime.onInstalled.addListener(() => {
   scheduleAllConnectors();
 });
 

@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { Database, X, Play, Code, Rows3, Loader2, Save } from "lucide-react";
+import { Database, X, Play, Code, Rows3, Loader2, Save, Zap } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { getStoredData, useConnectorStore } from "@/stores/connector-store.js";
@@ -8,6 +8,8 @@ import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
 import { resolveDerivedDataset } from "@/core/pipeline/derived-resolver.js";
 import { executePipeline } from "@/core/pipeline/engine.js";
 import { executeSqlQuery } from "@/core/pipeline/sql-engine.js";
+import { connectorRegistry } from "@/core/registry/connector-registry.js";
+import { getCredential } from "@/core/auth/token-cache.js";
 import type { DataTable, DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformPipeline, TransformStep, FilterStep, SortStep, GroupByStep, HavingStep, LimitStep, SelectFieldsStep } from "@/core/types/transform.js";
 import { visualQueryToSql, validateSql, sqlToVisualQuery, type SqlValidation } from "./query-sync.js";
@@ -260,7 +262,7 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
   }, [visualQuery, timeRange, allFields]);
 
   // Load source data into DataTable map
-  const loadSources = useCallback(async (): Promise<Map<string, DataTable>> => {
+  const loadSources = useCallback(async (live = false): Promise<Map<string, DataTable>> => {
     const sourceMap = new Map<string, DataTable>();
     for (const src of sources) {
       if (src.type === "manual") {
@@ -271,6 +273,25 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
       } else if (src.type === "derived") {
         const table = await resolveDerivedDataset(src.id);
         sourceMap.set(src.alias, table);
+      } else if (live) {
+        // Fetch directly from the connector API
+        const inst = instances.find((i) => i.instanceId === src.id);
+        if (!inst) continue;
+        const connector = connectorRegistry.getConnector(inst.typeId);
+        if (!connector) continue;
+        const cred = connector.manifest.auth.kind !== "none"
+          ? await getCredential(inst.instanceId)
+          : { connectorInstanceId: inst.instanceId, authKind: "none" as const };
+        if (!cred) continue;
+        const result = await connector.fetch(inst.options, cred);
+        if (result.success && result.data) {
+          sourceMap.set(src.alias, {
+            fields: result.data.fields,
+            rows: result.data.records,
+          });
+        } else if (result.error) {
+          throw new Error(`${src.displayName}: ${result.error.message}`);
+        }
       } else {
         const entry = await getStoredData(src.id);
         if (entry) {
@@ -282,17 +303,17 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
       }
     }
     return sourceMap;
-  }, [sources]);
+  }, [sources, instances]);
 
   // Run query
-  const runQuery = useCallback(async () => {
+  const runQuery = useCallback(async (live = false) => {
     if (sources.length === 0) return;
     setIsRunning(true);
     setError(null);
     const start = performance.now();
 
     try {
-      const sourceMap = await loadSources();
+      const sourceMap = await loadSources(live);
       let data: DataTable;
 
       if (mode === "sql") {
@@ -377,13 +398,25 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
             </div>
 
             <button
-              onClick={runQuery}
+              onClick={() => runQuery(false)}
               disabled={isRunning || sources.length === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-green-500/20 text-green-400 hover:bg-green-500/30 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
             >
               {isRunning ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
               Run
             </button>
+
+            {sources.some((s) => s.type === "connector") && (
+              <button
+                onClick={() => runQuery(true)}
+                disabled={isRunning || sources.length === 0}
+                title="Fetch live data directly from APIs, bypassing cache"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+              >
+                {isRunning ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
+                Fetch Live
+              </button>
+            )}
 
             <button onClick={onClose} className="text-surface-500 hover:text-surface-300 cursor-pointer">
               <X size={16} />

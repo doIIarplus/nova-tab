@@ -13,10 +13,21 @@ async function readWidgetData(key: string): Promise<unknown | null> {
   const storage = getStorage();
   if (storage) {
     const result = await storage.get(key);
-    return result[key] ?? null;
+    const raw = result[key] ?? null;
+    if (!raw) return null;
+
+    // Decrypt if encrypted
+    if (typeof raw === "object" && (raw as any).__encrypted) {
+      const { decryptValue } = await import("@/core/crypto/vault.js");
+      const plaintext = await decryptValue(raw);
+      if (!plaintext) return null;
+      try { return JSON.parse(plaintext); } catch { return plaintext; }
+    }
+
+    return raw;
   }
-  const raw = localStorage.getItem(key);
-  return raw ? JSON.parse(raw) : null;
+  const local = localStorage.getItem(key);
+  return local ? JSON.parse(local) : null;
 }
 
 export async function exportPage(

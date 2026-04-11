@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { Lock, Fingerprint, Loader2, AlertTriangle } from "lucide-react";
 import { isVaultConfigured, isVaultUnlocked, unlockVault } from "@/core/crypto/vault.js";
+import { useThemeStore } from "@/stores/theme-store.js";
 
 interface VaultGateProps {
   children: ReactNode;
@@ -13,27 +14,30 @@ interface VaultGateProps {
  * If vault is unlocked, renders children.
  */
 export function VaultGate({ children }: VaultGateProps) {
-  const [status, setStatus] = useState<"checking" | "locked" | "unlocked" | "no-vault">("checking");
+  const [status, setStatus] = useState<"checking" | "locked" | "unlocked" | "no-vault">("no-vault");
   const [error, setError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+  const vaultTimeout = useThemeStore((s) => s.vaultTimeout);
 
   useEffect(() => {
-    checkVault();
-  }, []);
-
-  async function checkVault() {
-    try {
-      const configured = await isVaultConfigured();
-      if (!configured) {
-        setStatus("no-vault");
-        return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const configured = await isVaultConfigured();
+        if (cancelled) return;
+        if (!configured) {
+          setStatus("no-vault");
+          return;
+        }
+        const unlocked = await isVaultUnlocked(vaultTimeout ?? 0);
+        if (cancelled) return;
+        setStatus(unlocked ? "unlocked" : "locked");
+      } catch {
+        if (!cancelled) setStatus("no-vault");
       }
-      const unlocked = await isVaultUnlocked();
-      setStatus(unlocked ? "unlocked" : "locked");
-    } catch {
-      setStatus("no-vault");
-    }
-  }
+    })();
+    return () => { cancelled = true; };
+  }, [vaultTimeout]);
 
   async function handleUnlock() {
     setError(null);
@@ -52,16 +56,7 @@ export function VaultGate({ children }: VaultGateProps) {
     }
   }
 
-  if (status === "checking") {
-    return (
-      <div className="min-h-screen bg-surface-950 flex items-center justify-center">
-        <div className="fixed inset-0 bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950" />
-        <Loader2 className="relative z-10 text-surface-500 animate-spin" size={24} />
-      </div>
-    );
-  }
-
-  if (status === "no-vault" || status === "unlocked") {
+  if (status === "no-vault" || status === "unlocked" || status === "checking") {
     return <>{children}</>;
   }
 

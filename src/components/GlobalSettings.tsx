@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, RotateCcw, Moon, Sun, Monitor, Image, Shield, ShieldCheck, Loader2 } from "lucide-react";
+import { X, RotateCcw, Moon, Sun, Monitor, Image, Shield, ShieldCheck, Loader2, Timer } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useThemeStore, type ThemeMode } from "@/stores/theme-store.js";
 import { APP_THEMES } from "@/core/themes/app-themes.js";
@@ -7,6 +7,14 @@ import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { isVaultConfigured, setupVault, removeVault, migrateCredentials } from "@/core/crypto/vault.js";
 import { useToastStore } from "@/stores/toast-store.js";
 import { getStorageUsage, type StorageUsage } from "@/core/storage/quota.js";
+
+const VAULT_TIMEOUT_OPTIONS = [
+  { label: "1 hour", value: 60 },
+  { label: "4 hours", value: 240 },
+  { label: "8 hours", value: 480 },
+  { label: "24 hours", value: 1440 },
+  { label: "Only when Chrome quits", value: 0 },
+];
 
 const SCALE_PRESETS = [
   { label: "XS", value: 0.75 },
@@ -323,6 +331,8 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
   const [vaultEnabled, setVaultEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const vaultTimeout = useThemeStore((s) => s.vaultTimeout ?? 480);
+  const setVaultTimeout = useThemeStore((s) => s.setVaultTimeout);
 
   useEffect(() => {
     isVaultConfigured().then(setVaultEnabled).catch(() => setVaultEnabled(false));
@@ -405,9 +415,34 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
         </div>
       </div>
 
+      {vaultEnabled && (
+        <div>
+          <label className="text-[11px] text-surface-500 mb-2 block">Auto-Lock Timeout</label>
+          <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
+            <div className="flex items-start gap-3">
+              <Timer size={16} className="text-surface-400 mt-0.5 shrink-0" />
+              <div className="flex-1 space-y-2">
+                <p className="text-xs text-surface-500">
+                  Require passkey re-authentication after a period of inactivity.
+                </p>
+                <select
+                  value={vaultTimeout}
+                  onChange={(e) => setVaultTimeout(Number(e.target.value))}
+                  className="w-full px-3 py-1.5 text-xs text-surface-200 bg-surface-800 border border-surface-700/50 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-500/50 cursor-pointer"
+                >
+                  {VAULT_TIMEOUT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <p className="text-[10px] text-surface-600 leading-relaxed">
         Encryption protects credentials at rest in browser storage. The encryption key is derived from your passkey
-        using the WebAuthn PRF extension and stored only in session memory, which is cleared when the browser closes.
+        using the WebAuthn PRF extension and stored only in session memory.
         Requires a platform authenticator that supports PRF (most modern devices do).
       </p>
 

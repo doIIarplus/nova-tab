@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  Database, Plus, X, Trash2, RefreshCw, Check, AlertCircle,
+  Database, Plus, X, Trash2, RefreshCw, Check, AlertCircle, Pencil,
   Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet, Table2,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
@@ -31,11 +31,13 @@ const iconMap: Record<string, React.ReactNode> = {
 export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }) {
   const [open, setOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const addToast = useToastStore((s) => s.addToast);
   const instances = useConnectorStore((s) => s.instances);
   const addInstance = useConnectorStore((s) => s.addInstance);
   const removeInstance = useConnectorStore((s) => s.removeInstance);
+  const updateInstance = useConnectorStore((s) => s.updateInstance);
 
   const manifests = connectorRegistry.getAllManifests();
 
@@ -82,28 +84,49 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
                 {instances.map((inst) => {
                   const manifest = connectorRegistry.getConnector(inst.typeId)?.manifest;
                   return (
-                    <div
-                      key={inst.instanceId}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-surface-800/50"
-                    >
-                      <span className="text-surface-400">
-                        {iconMap[manifest?.icon ?? "globe"] ?? <Globe size={16} />}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-surface-200 truncate">
-                          {inst.displayName}
-                        </p>
-                        <p className="text-[10px] text-surface-500">
-                          {manifest?.displayName} &middot; {inst.enabled ? "Active" : "Paused"}
-                        </p>
+                    <div key={inst.instanceId}>
+                      <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-surface-800/50">
+                        <span className="text-surface-400">
+                          {iconMap[manifest?.icon ?? "globe"] ?? <Globe size={16} />}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-surface-200 truncate">
+                            {inst.displayName}
+                          </p>
+                          <p className="text-[10px] text-surface-500">
+                            {manifest?.displayName} &middot; {inst.enabled ? "Active" : "Paused"}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => setEditingId(editingId === inst.instanceId ? null : inst.instanceId)}
+                          aria-label="Edit connector"
+                          className="p-1.5 text-surface-600 hover:text-accent-400 transition-colors cursor-pointer"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                        <button
+                          onClick={() => setConfirmRemoveId(inst.instanceId)}
+                          aria-label="Remove connector"
+                          className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => setConfirmRemoveId(inst.instanceId)}
-                        aria-label="Remove connector"
-                        className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                      {editingId === inst.instanceId && (
+                        <EditConnectorForm
+                          instance={inst}
+                          onDone={(updated) => {
+                            if (updated) {
+                              updateInstance(inst.instanceId, updated);
+                              if (typeof chrome !== "undefined" && chrome.runtime) {
+                                chrome.runtime.sendMessage({ type: "REFRESH_CONNECTOR", instanceId: inst.instanceId });
+                              }
+                              addToast("Connector updated", "success");
+                            }
+                            setEditingId(null);
+                          }}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -488,6 +511,87 @@ function AddConnectorForm({
           )}
         >
           Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditConnectorForm({
+  instance,
+  onDone,
+}: {
+  instance: ConnectorInstanceConfig;
+  onDone: (updates: Partial<ConnectorInstanceConfig> | null) => void;
+}) {
+  const connector = connectorRegistry.getConnector(instance.typeId);
+  const manifest = connector?.manifest;
+  const [name, setName] = useState(instance.displayName);
+  const [options, setOptions] = useState<Record<string, unknown>>({ ...instance.options });
+
+  if (!manifest) return null;
+
+  return (
+    <div className="mt-1 p-2 bg-surface-800/50 rounded-lg space-y-2">
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Display name"
+        className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+      />
+
+      {manifest.configSchema.map((field) => (
+        <div key={field.key}>
+          <label className="text-[10px] text-surface-500 mb-0.5 block">
+            {field.label}
+          </label>
+          {field.type === "select" ? (
+            <select
+              value={String(options[field.key] ?? field.default ?? "")}
+              onChange={(e) => setOptions((o) => ({ ...o, [field.key]: e.target.value }))}
+              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+            >
+              {field.options?.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          ) : field.type === "toggle" ? (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={Boolean(options[field.key] ?? field.default)}
+                onChange={(e) => setOptions((o) => ({ ...o, [field.key]: e.target.checked }))}
+                className="rounded"
+              />
+              <span className="text-sm text-surface-300">{field.label}</span>
+            </label>
+          ) : (
+            <input
+              type={field.type === "number" ? "number" : "text"}
+              value={String(options[field.key] ?? field.default ?? "")}
+              onChange={(e) => setOptions((o) => ({
+                ...o,
+                [field.key]: field.type === "number" ? Number(e.target.value) : e.target.value,
+              }))}
+              placeholder={field.label}
+              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+            />
+          )}
+        </div>
+      ))}
+
+      <div className="flex gap-2 pt-1">
+        <button
+          onClick={() => onDone(null)}
+          className="flex-1 px-3 py-1.5 text-sm text-surface-400 hover:text-surface-200 bg-surface-800 rounded-lg transition-colors cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={() => onDone({ displayName: name || instance.displayName, options })}
+          className="flex-1 px-3 py-1.5 text-sm text-white bg-accent-500 hover:bg-accent-600 rounded-lg transition-colors cursor-pointer"
+        >
+          Save
         </button>
       </div>
     </div>

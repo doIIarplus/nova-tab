@@ -1,7 +1,9 @@
 /**
  * CRUD for per-page lock configuration stored in chrome.storage.local.
- * Follows the same pattern as api-key-store.ts.
+ * Encrypts configs when the vault is enabled.
  */
+
+import { encryptValue, decryptValue, isEncryptedValue } from "@/core/crypto/vault.js";
 
 const STORAGE_PREFIX = "page-lock:";
 
@@ -24,15 +26,28 @@ export async function getPageLockConfig(
   pageId: string,
 ): Promise<PageLockConfig | null> {
   const storage = getStorage();
-  const result = await storage.get(STORAGE_PREFIX + pageId);
-  return (result[STORAGE_PREFIX + pageId] as PageLockConfig) ?? null;
+  const key = STORAGE_PREFIX + pageId;
+  const result = await storage.get(key);
+  const raw = result[key];
+  if (!raw) return null;
+
+  // Encrypted value — decrypt first
+  if (isEncryptedValue(raw)) {
+    const plaintext = await decryptValue(raw);
+    if (!plaintext) return null; // Vault locked
+    try { return JSON.parse(plaintext) as PageLockConfig; } catch { return null; }
+  }
+
+  // Legacy unencrypted object
+  return raw as PageLockConfig;
 }
 
 export async function setPageLockConfig(
   config: PageLockConfig,
 ): Promise<void> {
   const storage = getStorage();
-  await storage.set({ [STORAGE_PREFIX + config.pageId]: config });
+  const value = await encryptValue(JSON.stringify(config));
+  await storage.set({ [STORAGE_PREFIX + config.pageId]: value });
 }
 
 export async function deletePageLockConfig(

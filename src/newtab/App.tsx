@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, useSyncExternalStore, lazy, Suspense } from "react";
+import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
 import { Search, Settings, Menu, X, ClipboardPaste, BookOpen, Upload } from "lucide-react";
 import { VaultGate } from "@/components/VaultGate.js";
 import { GridContainer } from "@/grid/GridContainer.js";
@@ -8,13 +8,11 @@ import { ConnectorManager } from "@/components/ConnectorManager.js";
 import { ThemeToggle } from "@/components/ThemeToggle.js";
 import { PageTabs } from "@/components/PageTabs.js";
 import { ToastContainer } from "@/components/ui/ToastContainer.js";
-
-// Lazy-loaded modals — only loaded when opened
-const QueryWorkbench = lazy(() => import("@/components/query-workbench/QueryWorkbench.js").then(m => ({ default: m.QueryWorkbench })));
-const GlobalSettings = lazy(() => import("@/components/GlobalSettings.js").then(m => ({ default: m.GlobalSettings })));
-const WidgetDocsModal = lazy(() => import("@/components/WidgetDocsModal.js").then(m => ({ default: m.WidgetDocsModal })));
-const ManualDatasetManager = lazy(() => import("@/components/ManualDatasetEditor.js").then(m => ({ default: m.ManualDatasetManager })));
-const PageImportModal = lazy(() => import("@/components/PageImportModal.js").then(m => ({ default: m.PageImportModal })));
+import { QueryWorkbench } from "@/components/query-workbench/QueryWorkbench.js";
+import { GlobalSettings } from "@/components/GlobalSettings.js";
+import { WidgetDocsModal } from "@/components/WidgetDocsModal.js";
+import { ManualDatasetManager } from "@/components/ManualDatasetEditor.js";
+import { PageImportModal } from "@/components/PageImportModal.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import { useThemeStore } from "@/stores/theme-store.js";
@@ -301,22 +299,20 @@ export default function App() {
         </button>
       </div>
 
-      <Suspense>
-        {showWorkbench && <QueryWorkbench onClose={() => { setShowWorkbench(false); setEditDerivedId(undefined); }} initialDerivedId={editDerivedId} />}
-        {showSettings && <GlobalSettings onClose={() => setShowSettings(false)} />}
-        {showTables && (
-          <ManualDatasetManager
-            onClose={() => setShowTables(false)}
-            onEditDerived={(id) => {
-              setShowTables(false);
-              setEditDerivedId(id);
-              setShowWorkbench(true);
-            }}
-          />
-        )}
-        {showDocs && <WidgetDocsModal onClose={() => setShowDocs(false)} />}
-        {showImportPage && <PageImportModal onClose={() => setShowImportPage(false)} />}
-      </Suspense>
+      {showWorkbench && <QueryWorkbench onClose={() => { setShowWorkbench(false); setEditDerivedId(undefined); }} initialDerivedId={editDerivedId} />}
+      {showSettings && <GlobalSettings onClose={() => setShowSettings(false)} />}
+      {showTables && (
+        <ManualDatasetManager
+          onClose={() => setShowTables(false)}
+          onEditDerived={(id) => {
+            setShowTables(false);
+            setEditDerivedId(id);
+            setShowWorkbench(true);
+          }}
+        />
+      )}
+      {showDocs && <WidgetDocsModal onClose={() => setShowDocs(false)} />}
+      {showImportPage && <PageImportModal onClose={() => setShowImportPage(false)} />}
     </div>
     </VaultGate>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { WidgetConfig } from "@/core/types/widget.js";
 import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
@@ -45,7 +45,7 @@ export function useWidgetData(config: WidgetConfig) {
     })),
   });
 
-  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const pipelineErrorRef = useRef<string | null>(null);
 
   const data = useMemo<DataTable | null>(() => {
     const tables = new Map<string, DataTable>();
@@ -59,26 +59,27 @@ export function useWidgetData(config: WidgetConfig) {
     }
 
     if (tables.size === 0 && config.dataSources.length > 0) {
-      setPipelineError(null);
+      pipelineErrorRef.current = null;
       return null;
     }
     if (tables.size === 0) {
-      setPipelineError(null);
+      pipelineErrorRef.current = null;
       return { fields: {}, rows: [] };
     }
 
     try {
       const result = executePipeline(tables, config.pipeline);
-      setPipelineError(null);
+      pipelineErrorRef.current = null;
       return result;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Unknown pipeline error";
       console.error("[useWidgetData] Pipeline error:", e);
-      setPipelineError(msg);
+      pipelineErrorRef.current = msg;
       return null;
     }
   }, [queries.map((q) => q.data), config.pipeline]);
 
+  const pipelineError = pipelineErrorRef.current;
   const isLoading = queries.some((q) => q.isLoading);
   const isError = queries.some((q) => q.isError) || pipelineError !== null;
   const errors = [

@@ -281,7 +281,7 @@ export function PageTabs() {
               className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
             >
               <Shield size={12} />
-              <span>Lock</span>
+              <span>{page.lockType ? "Change Lock" : "Lock"}</span>
             </button>
             <button
               onClick={() => handleExportPage(page)}

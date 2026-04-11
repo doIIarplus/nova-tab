@@ -6,7 +6,8 @@ import type { WidgetConfig, WidgetLayout } from "@/core/types/widget.js";
 /** Storage key prefixes that hold per-widget instance data */
 const WIDGET_DATA_PREFIXES = ["widget-notes:", "widget-benefits:", "widget-chat:"];
 
-/** Copy all per-instance sidecar data from one widget to another */
+/** Copy all per-instance sidecar data from one widget to another.
+ *  Data stays encrypted — we copy the ciphertext as-is. */
 async function cloneWidgetData(oldId: string, newId: string): Promise<void> {
   const storage =
     typeof chrome !== "undefined" && chrome.storage
@@ -18,8 +19,19 @@ async function cloneWidgetData(oldId: string, newId: string): Promise<void> {
     const newKey = prefix + newId;
     if (storage) {
       const result = await storage.get(oldKey);
-      if (result[oldKey] !== undefined) {
-        await storage.set({ [newKey]: result[oldKey] });
+      const raw = result[oldKey];
+      if (raw !== undefined) {
+        // If encrypted, decrypt and re-encrypt so each copy has its own ciphertext
+        if (typeof raw === "object" && raw !== null && (raw as any).__encrypted) {
+          const { decryptValue, encryptValue } = await import("@/core/crypto/vault.js");
+          const plaintext = await decryptValue(raw);
+          if (plaintext) {
+            const encrypted = await encryptValue(plaintext);
+            await storage.set({ [newKey]: encrypted });
+          }
+        } else {
+          await storage.set({ [newKey]: raw });
+        }
       }
     } else {
       const value = localStorage.getItem(oldKey);

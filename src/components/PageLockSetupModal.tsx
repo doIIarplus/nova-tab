@@ -36,6 +36,7 @@ interface PageLockSetupModalProps {
 
 type Step =
   | "choose"
+  | "verify-current"
   | "pin-set"
   | "totp-scan"
   | "totp-verify"
@@ -73,6 +74,11 @@ export function PageLockSetupModal({
   const [savedAck, setSavedAck] = useState(false);
   const [codesCopied, setCodesCopied] = useState(false);
 
+  // Verify current lock before allowing changes
+  const [verifyCurrentCode, setVerifyCurrentCode] = useState("");
+  const [verifyCurrentError, setVerifyCurrentError] = useState("");
+  const [pendingAction, setPendingAction] = useState<"pin" | "totp" | null>(null);
+
   // Remove auth
   const [removeCode, setRemoveCode] = useState("");
   const [removeError, setRemoveError] = useState("");
@@ -89,6 +95,54 @@ export function PageLockSetupModal({
   useEffect(() => {
     if (inputRef.current) inputRef.current.focus();
   }, [step]);
+
+  // Require verification of current lock before changing it
+  const startChangeLock = (action: "pin" | "totp") => {
+    if (existingConfig) {
+      setPendingAction(action);
+      setVerifyCurrentCode("");
+      setVerifyCurrentError("");
+      setStep("verify-current");
+    } else if (action === "pin") {
+      setStep("pin-set");
+    } else {
+      initTotp();
+    }
+  };
+
+  const handleVerifyCurrent = async () => {
+    if (!existingConfig) return;
+
+    if (existingConfig.lockType === "pin") {
+      const hash = await sha256(verifyCurrentCode);
+      if (hash !== existingConfig.pinHash) {
+        setVerifyCurrentError("Incorrect PIN");
+        return;
+      }
+    } else {
+      const totp = new OTPAuth.TOTP({
+        issuer: "Nova Tab",
+        label: pageName,
+        algorithm: "SHA1",
+        digits: 6,
+        period: 30,
+        secret: OTPAuth.Secret.fromBase32(existingConfig.totpSecret!),
+      });
+      const delta = totp.validate({ token: verifyCurrentCode, window: 1 });
+      if (delta === null) {
+        setVerifyCurrentError("Incorrect code");
+        return;
+      }
+    }
+
+    // Verified — proceed to the pending action
+    if (pendingAction === "pin") {
+      setStep("pin-set");
+    } else {
+      initTotp();
+    }
+    setPendingAction(null);
+  };
 
   // Generate TOTP when entering scan step
   const initTotp = async () => {
@@ -218,7 +272,8 @@ export function PageLockSetupModal({
           {step !== "choose" && step !== "done" && (
             <button
               onClick={() => {
-                if (step === "totp-verify") setStep("totp-scan");
+                if (step === "verify-current") setStep("choose");
+                else if (step === "totp-verify") setStep("totp-scan");
                 else if (step === "totp-scan" || step === "pin-set" || step === "remove-auth")
                   setStep("choose");
                 else if (step === "recovery-codes") setStep("totp-verify");
@@ -230,6 +285,7 @@ export function PageLockSetupModal({
           )}
           <h3 className="text-base font-medium text-surface-100">
             {step === "choose" && "Page Security"}
+            {step === "verify-current" && "Verify Current Lock"}
             {step === "pin-set" && "Set PIN"}
             {step === "totp-scan" && "Scan QR Code"}
             {step === "totp-verify" && "Verify Setup"}
@@ -252,7 +308,7 @@ export function PageLockSetupModal({
             </p>
 
             <button
-              onClick={() => setStep("pin-set")}
+              onClick={() => startChangeLock("pin")}
               className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left"
             >
               <div className="w-9 h-9 rounded-lg bg-surface-700/50 flex items-center justify-center">
@@ -265,7 +321,7 @@ export function PageLockSetupModal({
             </button>
 
             <button
-              onClick={initTotp}
+              onClick={() => startChangeLock("totp")}
               className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left"
             >
               <div className="w-9 h-9 rounded-lg bg-surface-700/50 flex items-center justify-center">
@@ -294,6 +350,42 @@ export function PageLockSetupModal({
                 </button>
               </>
             )}
+          </div>
+        )}
+
+        {/* Verify current lock before changing */}
+        {step === "verify-current" && existingConfig && (
+          <div className="space-y-3">
+            <p className="text-xs text-surface-500">
+              Enter your current {existingConfig.lockType === "pin" ? "PIN" : "authenticator code"} to change the lock.
+            </p>
+            <input
+              ref={inputRef}
+              type={existingConfig.lockType === "pin" ? "password" : "text"}
+              inputMode="numeric"
+              value={verifyCurrentCode}
+              onChange={(e) => {
+                setVerifyCurrentCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                setVerifyCurrentError("");
+              }}
+              onKeyDown={(e) => e.key === "Enter" && handleVerifyCurrent()}
+              placeholder={existingConfig.lockType === "pin" ? "Enter PIN" : "6-digit code"}
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              autoComplete="off"
+            />
+            {verifyCurrentError && (
+              <div className="flex items-center gap-1.5 text-xs text-red-400">
+                <AlertCircle size={12} />
+                <span>{verifyCurrentError}</span>
+              </div>
+            )}
+            <button
+              onClick={handleVerifyCurrent}
+              disabled={!verifyCurrentCode}
+              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              Verify
+            </button>
           </div>
         )}
 

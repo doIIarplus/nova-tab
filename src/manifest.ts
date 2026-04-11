@@ -46,10 +46,6 @@ export default defineManifest({
     "https://*/*",
   ],
 
-  content_security_policy: {
-    extension_pages: "script-src 'self'; object-src 'self';",
-  },
-
   oauth2: {
     client_id: googleClientId,
     scopes: [

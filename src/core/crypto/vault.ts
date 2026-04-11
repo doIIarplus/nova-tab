@@ -27,6 +27,7 @@ import {
 
 const VAULT_CONFIG_KEY = "nova-vault-config";
 const VAULT_DEK_SESSION_KEY = "nova-vault-dek";
+const VAULT_UNLOCKED_AT_KEY = "nova-vault-unlocked-at";
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -55,10 +56,26 @@ export async function isVaultConfigured(): Promise<boolean> {
   return result[VAULT_CONFIG_KEY] != null;
 }
 
-/** Check if the vault DEK is available in the current session. */
-export async function isVaultUnlocked(): Promise<boolean> {
-  const result = await chrome.storage.session.get(VAULT_DEK_SESSION_KEY);
-  return result[VAULT_DEK_SESSION_KEY] != null;
+/**
+ * Check if the vault DEK is available in the current session.
+ * @param timeoutMinutes - If > 0, the vault is considered locked after this many minutes of inactivity. 0 = no timeout.
+ */
+export async function isVaultUnlocked(timeoutMinutes = 0): Promise<boolean> {
+  const result = await chrome.storage.session.get([VAULT_DEK_SESSION_KEY, VAULT_UNLOCKED_AT_KEY]);
+  if (result[VAULT_DEK_SESSION_KEY] == null) return false;
+
+  if (timeoutMinutes > 0) {
+    const unlockedAt = result[VAULT_UNLOCKED_AT_KEY] as number | undefined;
+    if (!unlockedAt) return false; // No timestamp — treat as expired
+    const elapsed = Date.now() - unlockedAt;
+    if (elapsed > timeoutMinutes * 60_000) {
+      // Expired — clear session keys
+      await chrome.storage.session.remove([VAULT_DEK_SESSION_KEY, VAULT_UNLOCKED_AT_KEY]);
+      return false;
+    }
+  }
+
+  return true;
 }
 
 // ─── Vault setup ────────────────────────────────────────
@@ -138,9 +155,10 @@ export async function setupVault(): Promise<void> {
   };
   await chrome.storage.local.set({ [VAULT_CONFIG_KEY]: config });
 
-  // Step 6: Store DEK in session storage (unlocked for this session)
+  // Step 6: Store DEK and unlock timestamp in session storage
   await chrome.storage.session.set({
     [VAULT_DEK_SESSION_KEY]: bufferToBase64(new Uint8Array(rawDek)),
+    [VAULT_UNLOCKED_AT_KEY]: Date.now(),
   });
 }
 
@@ -178,8 +196,11 @@ export async function unlockVault(): Promise<boolean> {
     const wrappingKey = await deriveWrappingKey(prfResults.first, salt);
     const rawDekB64 = await decrypt(config.encryptedDek, wrappingKey);
 
-    // Store DEK in session
-    await chrome.storage.session.set({ [VAULT_DEK_SESSION_KEY]: rawDekB64 });
+    // Store DEK and unlock timestamp in session
+    await chrome.storage.session.set({
+      [VAULT_DEK_SESSION_KEY]: rawDekB64,
+      [VAULT_UNLOCKED_AT_KEY]: Date.now(),
+    });
     return true;
   } catch (e) {
     if (e instanceof DOMException && e.name === "NotAllowedError") {
@@ -200,9 +221,9 @@ export async function removeVault(): Promise<void> {
   // Decrypt all encrypted credentials
   await decryptAllCredentials();
 
-  // Remove vault config and session key
+  // Remove vault config and session keys
   await chrome.storage.local.remove(VAULT_CONFIG_KEY);
-  await chrome.storage.session.remove(VAULT_DEK_SESSION_KEY);
+  await chrome.storage.session.remove([VAULT_DEK_SESSION_KEY, VAULT_UNLOCKED_AT_KEY]);
 }
 
 // ─── Encrypt / Decrypt values ───────────────────────────
@@ -242,9 +263,25 @@ export async function decryptValue(value: unknown): Promise<string | null> {
   return decrypt(value.data, dek);
 }
 
+// ─── Sensitive storage prefixes ─────────────────────────
+
+/** All chrome.storage.local key prefixes that contain sensitive data. */
+const ENCRYPTED_PREFIXES = [
+  "cred:",
+  "apikey:",
+  "page-lock:",
+  "widget-chat:",
+  "widget-notes:",
+  "widget-benefits:",
+];
+
+function isSensitiveKey(key: string): boolean {
+  return ENCRYPTED_PREFIXES.some((p) => key.startsWith(p));
+}
+
 // ─── Migration ──────────────────────────────────────────
 
-/** Encrypt all existing plaintext credentials. Call after vault setup. */
+/** Encrypt all existing plaintext sensitive data. Call after vault setup. */
 export async function migrateCredentials(): Promise<void> {
   const dek = await getSessionDek();
   if (!dek) throw new Error("Vault must be unlocked for migration");
@@ -253,8 +290,7 @@ export async function migrateCredentials(): Promise<void> {
   const updates: Record<string, EncryptedValue> = {};
 
   for (const [key, value] of Object.entries(all)) {
-    // Encrypt credential entries (cred:*) and API key entries (apikey:*)
-    if ((key.startsWith("cred:") || key.startsWith("apikey:")) && !isEncryptedValue(value)) {
+    if (isSensitiveKey(key) && !isEncryptedValue(value)) {
       const plaintext = typeof value === "string" ? value : JSON.stringify(value);
       const ciphertext = await encrypt(plaintext, dek);
       updates[key] = { __encrypted: true, data: ciphertext };
@@ -266,7 +302,7 @@ export async function migrateCredentials(): Promise<void> {
   }
 }
 
-/** Decrypt all encrypted credentials back to plaintext. Call before vault removal. */
+/** Decrypt all encrypted data back to plaintext. Call before vault removal. */
 async function decryptAllCredentials(): Promise<void> {
   const dek = await getSessionDek();
   if (!dek) throw new Error("Vault must be unlocked for decryption");
@@ -275,10 +311,10 @@ async function decryptAllCredentials(): Promise<void> {
   const updates: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(all)) {
-    if ((key.startsWith("cred:") || key.startsWith("apikey:")) && isEncryptedValue(value)) {
+    if (isSensitiveKey(key) && isEncryptedValue(value)) {
       const plaintext = await decrypt(value.data, dek);
-      // Credential entries are JSON objects, API keys are plain strings
-      if (key.startsWith("cred:")) {
+      // Restore JSON objects for structured entries, plain strings for others
+      if (key.startsWith("cred:") || key.startsWith("page-lock:") || key.startsWith("widget-chat:") || key.startsWith("widget-benefits:")) {
         try { updates[key] = JSON.parse(plaintext); } catch { updates[key] = plaintext; }
       } else {
         updates[key] = plaintext;

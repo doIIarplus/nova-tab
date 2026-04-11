@@ -64,17 +64,30 @@ async function loadChatState(instanceId: string): Promise<ChatState> {
   const storage = getStorage();
   if (storage) {
     const result = await storage.get(key);
-    return (result[key] as ChatState) ?? { conversations: [], activeId: null };
+    const raw = result[key];
+    if (!raw) return { conversations: [], activeId: null };
+
+    // Encrypted value — decrypt first
+    if (typeof raw === "object" && raw !== null && (raw as any).__encrypted) {
+      const { decryptValue } = await import("@/core/crypto/vault.js");
+      const plaintext = await decryptValue(raw);
+      if (!plaintext) return { conversations: [], activeId: null };
+      try { return JSON.parse(plaintext) as ChatState; } catch { return { conversations: [], activeId: null }; }
+    }
+
+    return raw as ChatState;
   }
-  const raw = localStorage.getItem(key);
-  return raw ? JSON.parse(raw) : { conversations: [], activeId: null };
+  const local = localStorage.getItem(key);
+  return local ? JSON.parse(local) : { conversations: [], activeId: null };
 }
 
 async function saveChatState(instanceId: string, state: ChatState): Promise<void> {
   const key = CHAT_PREFIX + instanceId;
   const storage = getStorage();
   if (storage) {
-    await storage.set({ [key]: state });
+    const { encryptValue } = await import("@/core/crypto/vault.js");
+    const value = await encryptValue(JSON.stringify(state));
+    await storage.set({ [key]: value });
   } else {
     localStorage.setItem(key, JSON.stringify(state));
   }

@@ -16,7 +16,17 @@ async function loadNotes(instanceId: string): Promise<string> {
   const key = NOTES_PREFIX + instanceId;
   if (storage) {
     const result = await storage.get(key);
-    return (result[key] as string) ?? "";
+    const raw = result[key];
+    if (!raw) return "";
+
+    // Encrypted value — decrypt first
+    if (typeof raw === "object" && raw !== null && (raw as any).__encrypted) {
+      const { decryptValue } = await import("@/core/crypto/vault.js");
+      const plaintext = await decryptValue(raw);
+      return plaintext ?? "";
+    }
+
+    return raw as string;
   }
   return localStorage.getItem(key) ?? "";
 }
@@ -25,7 +35,9 @@ async function saveNotes(instanceId: string, content: string): Promise<void> {
   const storage = getStorage();
   const key = NOTES_PREFIX + instanceId;
   if (storage) {
-    await storage.set({ [key]: content });
+    const { encryptValue } = await import("@/core/crypto/vault.js");
+    const value = await encryptValue(content);
+    await storage.set({ [key]: value });
   } else {
     localStorage.setItem(key, content);
   }

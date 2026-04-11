@@ -212,7 +212,11 @@ export async function executeImport(
       const key = prefix + newId;
 
       if (storage) {
-        await storage.set({ [key]: data });
+        // Encrypt if vault is enabled
+        const { encryptValue } = await import("@/core/crypto/vault.js");
+        const plaintext = typeof data === "string" ? data : JSON.stringify(data);
+        const value = await encryptValue(plaintext);
+        await storage.set({ [key]: value });
       } else {
         localStorage.setItem(key, JSON.stringify(data));
       }

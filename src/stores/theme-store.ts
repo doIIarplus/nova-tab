@@ -16,6 +16,8 @@ interface ThemeStore {
   bgImage: string;
   /** Background image opacity (0–1) */
   bgImageOpacity: number;
+  /** Vault auto-lock timeout in minutes. 0 = only when Chrome quits */
+  vaultTimeout: number;
 
   setMode: (mode: ThemeMode) => void;
   setAccentColor: (color: string) => void;
@@ -24,6 +26,7 @@ interface ThemeStore {
   setFontFamily: (family: string) => void;
   setBgImage: (url: string) => void;
   setBgImageOpacity: (opacity: number) => void;
+  setVaultTimeout: (minutes: number) => void;
   resolvedMode: () => "dark" | "light";
 }
 
@@ -37,6 +40,7 @@ export const useThemeStore = create<ThemeStore>()(
       fontFamily: "",
       bgImage: "",
       bgImageOpacity: 0.15,
+      vaultTimeout: 480, // 8 hours default
 
       setMode: (mode) => set({ mode }),
       setAccentColor: (accentColor) => set({ accentColor }),
@@ -45,6 +49,7 @@ export const useThemeStore = create<ThemeStore>()(
       setFontFamily: (fontFamily) => set({ fontFamily }),
       setBgImage: (bgImage) => set({ bgImage }),
       setBgImageOpacity: (bgImageOpacity) => set({ bgImageOpacity }),
+      setVaultTimeout: (vaultTimeout) => set({ vaultTimeout }),
       resolvedMode: () => {
         const { mode } = get();
         if (mode === "system") {
