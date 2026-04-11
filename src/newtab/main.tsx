@@ -1,8 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { migrateSyncToLocal } from "@/core/storage/chrome-storage.js";
 import App from "./App.js";
 import "../index.css";
+
+// One-time migration: widget store moved from sync → local to avoid 8KB quota limit.
+// Runs before React mounts so data is in place when Zustand hydrates.
+migrateSyncToLocal("nova-tab-widgets");
 
 const queryClient = new QueryClient({
   defaultOptions: {

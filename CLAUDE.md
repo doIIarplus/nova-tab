@@ -24,6 +24,8 @@ bun run build # TypeScript check + Vite production build -> dist/
 npx tsc --noEmit # Type check only
 ```
 
+**IMPORTANT:** Always run `bun run build` after making any changes. The user loads the extension from `dist/`, so changes are not visible until a build completes.
+
 ## Architecture
 
 ```

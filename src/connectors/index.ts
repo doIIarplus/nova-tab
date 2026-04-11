@@ -8,6 +8,12 @@ import { notionConnector } from "./notion/notion-connector.js";
 import { simplefinConnector } from "./simplefin/simplefin-connector.js";
 import { plaidConnector } from "./plaid/plaid-connector.js";
 import { plaidCostConnector } from "./plaid/plaid-cost-connector.js";
+import { alphaVantageConnector } from "./alpha-vantage/alpha-vantage-connector.js";
+import { seatsAeroConnector } from "./seats-aero/seats-aero-connector.js";
+import { frankfurterConnector } from "./frankfurter/frankfurter-connector.js";
+import { openMeteoConnector } from "./open-meteo/open-meteo-connector.js";
+import { airnowConnector } from "./airnow/airnow-connector.js";
+import { ouraConnector } from "./oura/oura-connector.js";
 
 export function registerAllConnectors(): void {
   connectorRegistry.register(customApiConnector);
@@ -19,4 +25,10 @@ export function registerAllConnectors(): void {
   connectorRegistry.register(simplefinConnector);
   connectorRegistry.register(plaidConnector);
   connectorRegistry.register(plaidCostConnector);
+  connectorRegistry.register(alphaVantageConnector);
+  connectorRegistry.register(seatsAeroConnector);
+  connectorRegistry.register(frankfurterConnector);
+  connectorRegistry.register(openMeteoConnector);
+  connectorRegistry.register(airnowConnector);
+  connectorRegistry.register(ouraConnector);
 }

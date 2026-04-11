@@ -39,3 +39,25 @@ function createChromeStorageAdapter(area: "sync" | "local"): PersistStorageAdapt
 
 export const syncStorage = createChromeStorageAdapter("sync");
 export const localStorage_ = createChromeStorageAdapter("local");
+
+/**
+ * One-time migration: copy a key from chrome.storage.sync → chrome.storage.local
+ * if it exists in sync but not yet in local. This lets stores move from sync
+ * (8 KB per-item limit) to local (unlimited) without losing data.
+ */
+export async function migrateSyncToLocal(key: string): Promise<void> {
+  if (typeof chrome === "undefined" || !chrome.storage) return;
+  try {
+    const local = await chrome.storage.local.get(key);
+    if (local[key] != null) return; // already migrated
+
+    const sync = await chrome.storage.sync.get(key);
+    if (sync[key] == null) return; // nothing to migrate
+
+    await chrome.storage.local.set({ [key]: sync[key] });
+    // Clean up sync to free quota
+    await chrome.storage.sync.remove(key);
+  } catch {
+    // Non-fatal — store will just start fresh if migration fails
+  }
+}

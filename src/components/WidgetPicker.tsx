@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
   Plus, Clock, Link2, MessageSquare, X,
-  Hash, Table, List, BarChart3, LineChart, PieChart,
+  Hash, Table, List, BarChart3, LineChart, PieChart, Grid3x3,
   Calendar, AlignLeft, FileText, Sparkles, StickyNote, CreditCard, Gift, Landmark,
+  Timer, Watch, CloudSun, Wind, TrendingUp, Activity, Moon, Heart, Plane, Search,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
@@ -64,11 +65,23 @@ const templates: WidgetTemplate[] = [
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "quick-links",
       title: "Quick Links",
+      layout: { x: 0, y: 0, w: 4, h: 3, minW: 2, minH: 2 },
       displayOptions: {
         links: [],
         columns: 4,
         showLabels: true,
+        iconSize: "large",
       },
+    }),
+  },
+  {
+    id: "search", label: "Search", category: "Basic", icon: <Search size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "search",
+      title: "Search",
+      layout: { x: 0, y: 0, w: 6, h: 1, minW: 3, minH: 1 },
+      displayOptions: { defaultEngine: "google" },
+      style: { showHeader: false, backgroundColor: "transparent" },
     }),
   },
 
@@ -222,6 +235,17 @@ const templates: WidgetTemplate[] = [
       },
     }),
   },
+  {
+    id: "heatmap", label: "Heatmap", category: "Charts", icon: <Grid3x3 size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "heatmap",
+      title: "Heatmap",
+      layout: { x: 0, y: 0, w: 5, h: 4, minW: 3, minH: 3 },
+      displayOptions: {
+        colorScale: "blue",
+      },
+    }),
+  },
 
   // ── Interactive ───────────────────────────────────
   {
@@ -248,6 +272,64 @@ const templates: WidgetTemplate[] = [
       displayOptions: {
         showWordCount: true,
       },
+    }),
+  },
+  {
+    id: "timer", label: "Timer", category: "Interactive", icon: <Timer size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "timer",
+      title: "Timer",
+      hasInteractiveState: true,
+      layout: { x: 0, y: 0, w: 2, h: 3, minW: 2, minH: 3 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "stopwatch", label: "Stopwatch", category: "Interactive", icon: <Watch size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "stopwatch",
+      title: "Stopwatch",
+      hasInteractiveState: true,
+      layout: { x: 0, y: 0, w: 2, h: 3, minW: 2, minH: 2 },
+      displayOptions: {},
+    }),
+  },
+
+  // ── Specialized ─────────────────────────────────
+  {
+    id: "weather", label: "Weather", category: "Specialized", icon: <CloudSun size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "weather",
+      title: "Weather",
+      layout: { x: 0, y: 0, w: 4, h: 3, minW: 2, minH: 2 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "air-quality", label: "Air Quality", category: "Specialized", icon: <Wind size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "air-quality",
+      title: "Air Quality",
+      layout: { x: 0, y: 0, w: 3, h: 3, minW: 2, minH: 2 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "stock", label: "Stock Ticker", category: "Specialized", icon: <TrendingUp size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "stock",
+      title: "Stock",
+      layout: { x: 0, y: 0, w: 3, h: 3, minW: 2, minH: 2 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "oura", label: "Oura Ring", category: "Specialized", icon: <Activity size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "oura",
+      title: "Oura",
+      layout: { x: 0, y: 0, w: 3, h: 4, minW: 2, minH: 3 },
+      displayOptions: {},
     }),
   },
 ];

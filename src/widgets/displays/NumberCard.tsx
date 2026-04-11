@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown } from "lucide-react";
+import { LineChart, Line, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 
@@ -9,6 +9,7 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
   const suffix = (options.suffix as string) ?? "";
   const decimals = (options.decimals as number) ?? 0;
   const subtitle = (options.subtitle as string) ?? "";
+  const trendField = (options.trendField as string) ?? "";
   const colorThresholds = options.colorThresholds as
     | { min: number | null; max: number | null; color: string }[]
     | undefined;
@@ -31,28 +32,44 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
     });
   }
 
-  let color = "text-surface-100";
-  if (colorThresholds) {
-    for (const t of colorThresholds) {
-      const aboveMin = t.min === null || numValue >= t.min;
-      const belowMax = t.max === null || numValue <= t.max;
-      if (aboveMin && belowMax) {
-        color = "";
-        break;
-      }
-    }
-  }
-
   const thresholdColor = colorThresholds?.find((t) => {
     const aboveMin = t.min === null || numValue >= t.min;
     const belowMax = t.max === null || numValue <= t.max;
     return aboveMin && belowMax;
   })?.color;
 
+  // Sparkline data: use trendField across all rows if available and >1 row
+  const sparklineData =
+    trendField && data && data.rows.length > 1
+      ? data.rows.map((row) => ({ v: Number(row[trendField]) || 0 }))
+      : null;
+
+  // Determine sparkline color from trend direction
+  const sparklineColor = sparklineData
+    ? sparklineData[sparklineData.length - 1]!.v >= sparklineData[0]!.v
+      ? "#22c55e"
+      : "#ef4444"
+    : "#6366f1";
+
   return (
-    <div className="h-full flex flex-col items-center justify-center gap-1">
+    <div className="h-full flex flex-col items-center justify-center gap-1 relative">
+      {sparklineData && (
+        <div className="absolute inset-0 opacity-20 pointer-events-none">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={sparklineData}>
+              <Line
+                type="monotone"
+                dataKey="v"
+                stroke={sparklineColor}
+                strokeWidth={1.5}
+                dot={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
       <div
-        className={cn("text-4xl font-semibold tracking-tight", !thresholdColor && "text-surface-100")}
+        className={cn("text-4xl font-semibold tracking-tight relative", !thresholdColor && "text-surface-100")}
         style={thresholdColor ? { color: thresholdColor } : undefined}
       >
         {prefix}
@@ -60,7 +77,7 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
         {suffix}
       </div>
       {subtitle && (
-        <p className="text-sm text-surface-400">{subtitle}</p>
+        <p className="text-sm text-surface-400 relative">{subtitle}</p>
       )}
     </div>
   );

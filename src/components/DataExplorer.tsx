@@ -10,7 +10,7 @@ import { useConnectorStore, getStoredData } from "@/stores/connector-store.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import type { StoredDataEntry, ConnectorInstanceConfig } from "@/core/types/connector.js";
 import type { DataTable } from "@/core/types/common.js";
-import type { WidgetRenderProps } from "@/core/types/widget.js";
+import type { WidgetRenderProps, WidgetConfig } from "@/core/types/widget.js";
 
 import { TableDisplay } from "@/widgets/displays/TableDisplay.js";
 import { ListDisplay } from "@/widgets/displays/ListDisplay.js";
@@ -438,6 +438,7 @@ function WidgetPreview({
   });
 
   const renderProps: WidgetRenderProps = {
+    config: {} as WidgetConfig,
     data,
     options: buildOptions(tab, fields, numericFields, dateFields, stringFields, fieldConfig),
     dataStatus: "fresh",

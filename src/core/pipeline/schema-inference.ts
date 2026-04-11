@@ -7,6 +7,7 @@ import type {
   AggregateStep,
   TimeSeriesBucketStep,
   ComputedFieldStep,
+  WindowFunctionStep,
 } from "@/core/types/transform.js";
 
 /**
@@ -100,6 +101,22 @@ export function inferOutputSchema(
         };
         break;
       }
+
+      case "window_function": {
+        const w = step as WindowFunctionStep;
+        fields = {
+          ...fields,
+          [w.outputField]: {
+            type: "number",
+            label: w.outputLabel ?? w.outputField,
+          },
+        };
+        break;
+      }
+
+      case "having":
+        // HAVING filters rows but doesn't change schema
+        break;
 
       case "merge":
       case "custom_expression":

@@ -6,37 +6,55 @@ import type { DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformStep } from "@/core/types/transform.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { useConnectorStore, getStoredData } from "@/stores/connector-store.js";
+import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
+import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
 import { inferOutputSchema } from "@/core/pipeline/schema-inference.js";
 import { QueryTab } from "./query-builder/QueryTab.js";
 import { NOTES_THEMES, getThemeById, resolveTheme, type NotesTheme } from "@/widgets/interactive/notes-editor/themes.js";
+import { getWidgetDoc } from "@/core/docs/widget-docs.js";
 
 interface Props {
   config: WidgetConfig;
   onClose: () => void;
 }
 
-type Tab = "general" | "data" | "query" | "display" | "style";
+type Tab = "general" | "data" | "query" | "display" | "style" | "help";
 
 export function WidgetSettingsPanel({ config, onClose }: Props) {
   const updateWidget = useWidgetStore((s) => s.updateWidget);
   const connectorInstances = useConnectorStore((s) => s.instances);
+  const derivedDatasets = useDerivedDatasetStore((s) => s.datasets);
+  const manualDatasets = useManualDatasetStore((s) => s.datasets);
   const [tab, setTab] = useState<Tab>("general");
   const [draft, setDraft] = useState<WidgetConfig>({ ...config });
   const [rawFields, setRawFields] = useState<Record<string, DataFieldDescriptor>>({});
 
-  // Load available fields from connected data sources
+  // Load available fields from connected data sources (connectors + derived + manual)
   useEffect(() => {
     (async () => {
       const allFields: Record<string, DataFieldDescriptor> = {};
       for (const ds of draft.dataSources) {
-        const entry = await getStoredData(ds.connectorInstanceId);
-        if (entry?.dataset.fields) {
-          Object.assign(allFields, entry.dataset.fields);
+        if (ds.connectorInstanceId.startsWith("manual-")) {
+          const manual = manualDatasets.find((d) => d.id === ds.connectorInstanceId);
+          if (manual?.fields) {
+            Object.assign(allFields, manual.fields);
+          }
+        } else if (ds.connectorInstanceId.startsWith("derived-")) {
+          // Load schema from derived dataset config
+          const derived = derivedDatasets.find((d) => d.id === ds.connectorInstanceId);
+          if (derived?.outputSchema) {
+            Object.assign(allFields, derived.outputSchema);
+          }
+        } else {
+          const entry = await getStoredData(ds.connectorInstanceId);
+          if (entry?.dataset.fields) {
+            Object.assign(allFields, entry.dataset.fields);
+          }
         }
       }
       setRawFields(allFields);
     })();
-  }, [draft.dataSources]);
+  }, [draft.dataSources, derivedDatasets, manualDatasets]);
 
   // Display tab sees output schema (after pipeline), Query tab sees raw fields
   const availableFields = draft.pipeline.steps.length > 0
@@ -76,6 +94,7 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
     { id: "query", label: "Query" },
     { id: "display", label: "Display" },
     { id: "style", label: "Style" },
+    { id: "help", label: "Help" },
   ];
 
   return (
@@ -127,7 +146,7 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
                 >
                   {[
                     "clock", "greeting", "quick-links", "number-card", "table",
-                    "list", "bar-chart", "line-chart", "pie-chart", "calendar-view",
+                    "list", "bar-chart", "line-chart", "pie-chart", "heatmap", "calendar-view",
                     "timeline", "markdown", "accounts", "credit-cards", "chat", "notes",
                   ].map((t) => (
                     <option key={t} value={t}>{t}</option>
@@ -140,47 +159,76 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
           {tab === "data" && (
             <>
               <p className="text-xs text-surface-500">
-                Connect data sources to this widget. Add connectors via the Data button in the toolbar.
+                Connect data sources to this widget — connectors or saved queries.
               </p>
-              {draft.dataSources.map((ds, i) => (
-                <div key={i} className="flex items-center gap-2 bg-surface-800/50 rounded-lg px-3 py-2">
-                  <span className="text-sm text-surface-300 flex-1">
-                    {connectorInstances.find((c) => c.instanceId === ds.connectorInstanceId)?.displayName ?? ds.connectorInstanceId}
-                  </span>
-                  <button
-                    onClick={() => {
-                      const newSources = [...draft.dataSources];
-                      newSources.splice(i, 1);
-                      updateDraft({ dataSources: newSources });
-                    }}
-                    className="text-surface-600 hover:text-red-400"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
-              {connectorInstances.length > 0 && (
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    updateDraft({
-                      dataSources: [
-                        ...draft.dataSources,
-                        { connectorInstanceId: e.target.value },
-                      ],
-                    });
-                  }}
-                  className="input"
-                >
-                  <option value="">Add data source...</option>
-                  {connectorInstances.map((c) => (
-                    <option key={c.instanceId} value={c.instanceId}>
-                      {c.displayName}
-                    </option>
-                  ))}
-                </select>
-              )}
+              {draft.dataSources.map((ds, i) => {
+                const connectorName = connectorInstances.find((c) => c.instanceId === ds.connectorInstanceId)?.displayName;
+                const derivedName = derivedDatasets.find((d) => d.id === ds.connectorInstanceId)?.displayName;
+                const manualName = manualDatasets.find((d) => d.id === ds.connectorInstanceId)?.displayName;
+                const isDerived = ds.connectorInstanceId.startsWith("derived-");
+                const isManual = ds.connectorInstanceId.startsWith("manual-");
+                return (
+                  <div key={i} className="flex items-center gap-2 bg-surface-800/50 rounded-lg px-3 py-2">
+                    {isDerived && <span className="text-[9px] bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded-full shrink-0">query</span>}
+                    {isManual && <span className="text-[9px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded-full shrink-0">table</span>}
+                    <span className="text-sm text-surface-300 flex-1 truncate">
+                      {connectorName ?? derivedName ?? manualName ?? ds.connectorInstanceId}
+                    </span>
+                    <button
+                      onClick={() => {
+                        const newSources = [...draft.dataSources];
+                        newSources.splice(i, 1);
+                        updateDraft({ dataSources: newSources });
+                      }}
+                      className="text-surface-600 hover:text-red-400"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+              <select
+                value=""
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  updateDraft({
+                    dataSources: [
+                      ...draft.dataSources,
+                      { connectorInstanceId: e.target.value },
+                    ],
+                  });
+                }}
+                className="input"
+              >
+                <option value="">Add data source...</option>
+                {connectorInstances.length > 0 && (
+                  <optgroup label="Connectors">
+                    {connectorInstances.map((c) => (
+                      <option key={c.instanceId} value={c.instanceId}>
+                        {c.displayName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {manualDatasets.length > 0 && (
+                  <optgroup label="Tables">
+                    {manualDatasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.displayName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {derivedDatasets.length > 0 && (
+                  <optgroup label="Saved Queries">
+                    {derivedDatasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.displayName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </>
           )}
 
@@ -201,6 +249,10 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
               availableFields={availableFields}
               onChange={updateDisplayOption}
             />
+          )}
+
+          {tab === "help" && (
+            <HelpTabContent displayTypeId={draft.displayTypeId} />
           )}
 
           {tab === "style" && (
@@ -366,6 +418,7 @@ function DisplaySettings({
           <Field label="Subtitle">
             <input value={String(options.subtitle ?? "")} onChange={(e) => onChange("subtitle", e.target.value)} className="input" />
           </Field>
+          <FieldSelect label="Trend field (sparkline)" value={String(options.trendField ?? "")} fields={numericFields.length ? numericFields : fieldNames} optional onChange={(v) => onChange("trendField", v || undefined)} />
         </>
       );
 
@@ -417,33 +470,22 @@ function DisplaySettings({
 
     case "bar-chart":
       return (
-        <>
-          <FieldSelect label="X axis (category)" value={String(options.xField ?? "")} fields={fieldNames} onChange={(v) => onChange("xField", v)} />
-          <FieldSelect label="Y axis (value)" value={String(options.yField ?? "")} fields={numericFields.length ? numericFields : fieldNames} onChange={(v) => onChange("yField", v)} />
-          <Field label="Bar color">
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={String(options.color ?? "#6366f1")}
-                onChange={(e) => onChange("color", e.target.value)}
-                className="w-8 h-8 rounded border border-surface-700 cursor-pointer"
-              />
-              <input
-                value={String(options.color ?? "#6366f1")}
-                onChange={(e) => onChange("color", e.target.value)}
-                className="input flex-1"
-              />
-            </div>
-          </Field>
-        </>
+        <BarChartConfig
+          options={options}
+          fieldNames={fieldNames}
+          numericFields={numericFields}
+          onChange={onChange}
+        />
       );
 
     case "line-chart":
       return (
-        <>
-          <FieldSelect label="X axis" value={String(options.xField ?? "")} fields={fieldNames} onChange={(v) => onChange("xField", v)} />
-          <FieldSelect label="Y axis" value={String((options.yFields as string[])?.[0] ?? "")} fields={numericFields.length ? numericFields : fieldNames} onChange={(v) => onChange("yFields", [v])} />
-        </>
+        <LineChartConfig
+          options={options}
+          fieldNames={fieldNames}
+          numericFields={numericFields}
+          onChange={onChange}
+        />
       );
 
     case "pie-chart":
@@ -452,6 +494,28 @@ function DisplaySettings({
           <FieldSelect label="Name field" value={String(options.nameField ?? "")} fields={stringFields.length ? stringFields : fieldNames} onChange={(v) => onChange("nameField", v)} />
           <FieldSelect label="Value field" value={String(options.valueField ?? "")} fields={numericFields.length ? numericFields : fieldNames} onChange={(v) => onChange("valueField", v)} />
           <Toggle label="Show legend" checked={options.showLegend !== false} onChange={(v) => onChange("showLegend", v)} />
+          <Toggle label="Show data labels" checked={Boolean(options.showDataLabels)} onChange={(v) => onChange("showDataLabels", v)} />
+          <Field label="Chart title (shown without header)">
+            <input type="text" className="input" value={String(options.chartTitle ?? "")} onChange={(e) => onChange("chartTitle", e.target.value)} placeholder="Optional title" />
+          </Field>
+        </>
+      );
+
+    case "heatmap":
+      return (
+        <>
+          <FieldSelect label="X axis" value={String(options.xField ?? "")} fields={fieldNames} onChange={(v) => onChange("xField", v)} />
+          <FieldSelect label="Y axis" value={String(options.yField ?? "")} fields={fieldNames} onChange={(v) => onChange("yField", v)} />
+          <FieldSelect label="Value field" value={String(options.valueField ?? "")} fields={numericFields.length ? numericFields : fieldNames} onChange={(v) => onChange("valueField", v)} />
+          <Field label="Color scale">
+            <select value={String(options.colorScale ?? "blue")} onChange={(e) => onChange("colorScale", e.target.value)} className="input">
+              <option value="blue">Blue</option>
+              <option value="green">Green</option>
+              <option value="red">Red</option>
+              <option value="purple">Purple</option>
+              <option value="orange">Orange</option>
+            </select>
+          </Field>
         </>
       );
 
@@ -624,6 +688,21 @@ function DisplaySettings({
     case "card-benefits":
       return (
         <CardBenefitsDisplaySettings options={options} onChange={onChange} />
+      );
+
+    case "quick-links":
+      return (
+        <QuickLinksDisplaySettings options={options} onChange={onChange} />
+      );
+
+    case "search":
+      return (
+        <SearchDisplaySettings options={options} onChange={onChange} />
+      );
+
+    case "stock":
+      return (
+        <StockDisplaySettings options={options} onChange={onChange} />
       );
 
     default:
@@ -1328,14 +1407,14 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       <div
         onClick={() => onChange(!checked)}
         className={cn(
-          "w-8 h-[18px] rounded-full relative cursor-pointer transition-colors",
+          "w-9 h-5 rounded-full relative cursor-pointer transition-colors flex-shrink-0",
           checked ? "bg-accent-500" : "bg-surface-700",
         )}
       >
         <div
           className={cn(
-            "absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform",
-            checked ? "translate-x-[14px]" : "translate-x-0.5",
+            "absolute top-[3px] left-[3px] w-3.5 h-3.5 rounded-full bg-white transition-transform",
+            checked && "translate-x-[16px]",
           )}
         />
       </div>
@@ -1366,6 +1445,538 @@ function FieldSelect({
         ))}
       </select>
     </Field>
+  );
+}
+
+// ─── Chart Target Lines ────────────────────────────────
+
+interface ChartTarget {
+  label: string;
+  value: number;
+  color: string;
+}
+
+function ChartTargetsEditor({
+  options,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  onChange: (key: string, value: unknown) => void;
+}) {
+  const targets = (options.targets as ChartTarget[]) ?? [];
+
+  const addTarget = () => {
+    onChange("targets", [...targets, { label: "Target", value: 0, color: "#ef4444" }]);
+  };
+
+  const removeTarget = (idx: number) => {
+    onChange("targets", targets.filter((_, i) => i !== idx));
+  };
+
+  const updateTarget = (idx: number, patch: Partial<ChartTarget>) => {
+    const updated = targets.map((t, i) => (i === idx ? { ...t, ...patch } : t));
+    onChange("targets", updated);
+  };
+
+  return (
+    <div className="border-t border-surface-800 pt-3 mt-2">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[11px] text-surface-500">Target Lines</span>
+        <button
+          onClick={addTarget}
+          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer"
+        >
+          + Add target
+        </button>
+      </div>
+      <div className="space-y-1.5">
+        {targets.map((target, idx) => (
+          <div key={idx} className="flex items-center gap-1.5">
+            <input
+              type="color"
+              value={target.color}
+              onChange={(e) => updateTarget(idx, { color: e.target.value })}
+              className="w-6 h-6 rounded border border-surface-700 cursor-pointer shrink-0"
+            />
+            <input
+              value={target.label}
+              onChange={(e) => updateTarget(idx, { label: e.target.value })}
+              placeholder="Label"
+              className="input flex-[2] min-w-0 text-xs !py-1"
+            />
+            <input
+              type="number"
+              value={target.value}
+              onChange={(e) => updateTarget(idx, { value: Number(e.target.value) })}
+              placeholder="Value"
+              className="input flex-[1] min-w-0 max-w-[80px] text-xs !py-1 tabular-nums"
+            />
+            <button
+              onClick={() => removeTarget(idx)}
+              className="text-surface-600 hover:text-red-400 cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ))}
+        {targets.length === 0 && (
+          <p className="text-[10px] text-surface-600">
+            Add horizontal reference lines to compare against goals or thresholds.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Bar Chart Config ──────────────────────────────────
+
+const DEFAULT_CHART_COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
+
+function BarChartConfig({
+  options,
+  fieldNames,
+  numericFields,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  fieldNames: string[];
+  numericFields: string[];
+  onChange: (key: string, value: unknown) => void;
+}) {
+  const yFields = (options.yFields as string[]) ?? (options.yField ? [options.yField as string] : []);
+  const colors = (options.colors as string[]) ?? (options.color ? [options.color as string] : DEFAULT_CHART_COLORS);
+  const pool = numericFields.length ? numericFields : fieldNames;
+
+  const addYField = () => {
+    const available = pool.filter((f) => !yFields.includes(f));
+    if (available.length > 0) {
+      onChange("yFields", [...yFields, available[0]!]);
+    }
+  };
+
+  const removeYField = (idx: number) => {
+    onChange("yFields", yFields.filter((_, i) => i !== idx));
+  };
+
+  const updateYField = (idx: number, value: string) => {
+    const next = [...yFields];
+    next[idx] = value;
+    onChange("yFields", next);
+  };
+
+  const updateColor = (idx: number, color: string) => {
+    const next = [...colors];
+    next[idx] = color;
+    onChange("colors", next);
+  };
+
+  return (
+    <>
+      <Field label="Chart title (shown without header)">
+        <input value={String(options.chartTitle ?? "")} onChange={(e) => onChange("chartTitle", e.target.value)} placeholder="Optional title" className="input" />
+      </Field>
+      <FieldSelect label="X axis (category)" value={String(options.xField ?? "")} fields={fieldNames} onChange={(v) => onChange("xField", v)} />
+
+      <Field label="Y axis fields">
+        {yFields.map((field, idx) => (
+          <div key={idx} className="flex items-center gap-2 mb-1">
+            <input
+              type="color"
+              value={colors[idx] ?? DEFAULT_CHART_COLORS[idx % DEFAULT_CHART_COLORS.length]!}
+              onChange={(e) => updateColor(idx, e.target.value)}
+              className="w-6 h-6 rounded border border-surface-700 cursor-pointer shrink-0"
+            />
+            <select
+              value={field}
+              onChange={(e) => updateYField(idx, e.target.value)}
+              className="input flex-1"
+            >
+              {pool.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+            <button
+              onClick={() => removeYField(idx)}
+              className="text-surface-600 hover:text-red-400 cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ))}
+        <button
+          onClick={addYField}
+          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
+        >
+          + Add series
+        </button>
+      </Field>
+
+      <Field label="Bar mode">
+        <select value={String(options.barMode ?? "grouped")} onChange={(e) => onChange("barMode", e.target.value)} className="input">
+          <option value="grouped">Grouped</option>
+          <option value="stacked">Stacked</option>
+        </select>
+      </Field>
+
+      <Toggle label="Show data labels" checked={Boolean(options.showDataLabels)} onChange={(v) => onChange("showDataLabels", v)} />
+      <Toggle label="Show legend" checked={Boolean(options.showLegend)} onChange={(v) => onChange("showLegend", v)} />
+
+      <ChartTargetsEditor options={options} onChange={onChange} />
+    </>
+  );
+}
+
+// ─── Line Chart Config ─────────────────────────────────
+
+function LineChartConfig({
+  options,
+  fieldNames,
+  numericFields,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  fieldNames: string[];
+  numericFields: string[];
+  onChange: (key: string, value: unknown) => void;
+}) {
+  const yFields = (options.yFields as string[]) ?? [numericFields[0] ?? fieldNames[1] ?? ""];
+  const colors = (options.colors as string[]) ?? DEFAULT_CHART_COLORS;
+  const pool = numericFields.length ? numericFields : fieldNames;
+
+  const addYField = () => {
+    const available = pool.filter((f) => !yFields.includes(f));
+    if (available.length > 0) {
+      onChange("yFields", [...yFields, available[0]!]);
+    }
+  };
+
+  const removeYField = (idx: number) => {
+    onChange("yFields", yFields.filter((_, i) => i !== idx));
+  };
+
+  const updateYField = (idx: number, value: string) => {
+    const next = [...yFields];
+    next[idx] = value;
+    onChange("yFields", next);
+  };
+
+  const updateColor = (idx: number, color: string) => {
+    const next = [...colors];
+    next[idx] = color;
+    onChange("colors", next);
+  };
+
+  return (
+    <>
+      <Field label="Chart title (shown without header)">
+        <input value={String(options.chartTitle ?? "")} onChange={(e) => onChange("chartTitle", e.target.value)} placeholder="Optional title" className="input" />
+      </Field>
+      <FieldSelect label="X axis" value={String(options.xField ?? "")} fields={fieldNames} onChange={(v) => onChange("xField", v)} />
+
+      <Field label="Y axis fields">
+        {yFields.map((field, idx) => (
+          <div key={idx} className="flex items-center gap-2 mb-1">
+            <input
+              type="color"
+              value={colors[idx] ?? DEFAULT_CHART_COLORS[idx % DEFAULT_CHART_COLORS.length]!}
+              onChange={(e) => updateColor(idx, e.target.value)}
+              className="w-6 h-6 rounded border border-surface-700 cursor-pointer shrink-0"
+            />
+            <select
+              value={field}
+              onChange={(e) => updateYField(idx, e.target.value)}
+              className="input flex-1"
+            >
+              {pool.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+            <button
+              onClick={() => removeYField(idx)}
+              className="text-surface-600 hover:text-red-400 cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ))}
+        <button
+          onClick={addYField}
+          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
+        >
+          + Add series
+        </button>
+      </Field>
+
+      <Toggle label="Area mode" checked={Boolean(options.areaMode)} onChange={(v) => onChange("areaMode", v)} />
+      {Boolean(options.areaMode) && (
+        <Toggle label="Stacked" checked={Boolean(options.stackMode)} onChange={(v) => onChange("stackMode", v)} />
+      )}
+      <Toggle label="Show data labels" checked={Boolean(options.showDataLabels)} onChange={(v) => onChange("showDataLabels", v)} />
+      <Toggle label="Show legend" checked={Boolean(options.showLegend)} onChange={(v) => onChange("showLegend", v)} />
+
+      <ChartTargetsEditor options={options} onChange={onChange} />
+    </>
+  );
+}
+
+// ─── Quick Links Settings ──────────────────────────────
+
+interface QuickLink {
+  title: string;
+  url: string;
+  icon?: string;
+}
+
+function QuickLinksDisplaySettings({
+  options,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  onChange: (key: string, value: unknown) => void;
+}) {
+  const links = (options.links as QuickLink[]) ?? [];
+  const columns = (options.columns as number) ?? 4;
+  const showLabels = (options.showLabels as boolean) ?? true;
+  const iconSize = (options.iconSize as string) ?? "large";
+
+  const updateLink = (index: number, patch: Partial<QuickLink>) => {
+    const updated = links.map((l, i) => (i === index ? { ...l, ...patch } : l));
+    onChange("links", updated);
+  };
+
+  const addLink = () => {
+    onChange("links", [...links, { title: "", url: "https://" }]);
+  };
+
+  const removeLink = (index: number) => {
+    onChange("links", links.filter((_, i) => i !== index));
+  };
+
+  const moveLink = (from: number, to: number) => {
+    if (to < 0 || to >= links.length) return;
+    const updated = [...links];
+    const [item] = updated.splice(from, 1);
+    updated.splice(to, 0, item!);
+    onChange("links", updated);
+  };
+
+  return (
+    <>
+      <Field label="Columns">
+        <select value={columns} onChange={(e) => onChange("columns", Number(e.target.value))} className="input">
+          {[2, 3, 4, 5, 6, 8].map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Icon Size">
+        <select value={iconSize} onChange={(e) => onChange("iconSize", e.target.value)} className="input">
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+      </Field>
+      <Toggle label="Show labels" checked={showLabels} onChange={(v) => onChange("showLabels", v)} />
+
+      <div className="border-t border-surface-800 pt-3 mt-2">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] text-surface-500">Links</span>
+          <button
+            onClick={addLink}
+            className="flex items-center gap-1 text-[11px] text-accent-400 hover:text-accent-300 cursor-pointer"
+          >
+            <Plus size={12} /> Add Link
+          </button>
+        </div>
+
+        <div className="space-y-2 max-h-64 overflow-auto">
+          {links.map((link, i) => (
+            <div key={i} className="bg-surface-800/50 rounded-lg p-2 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                {/* Favicon preview */}
+                <div className="w-6 h-6 rounded bg-surface-700 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {link.url && link.url !== "https://" ? (
+                    <img
+                      src={link.icon || `https://www.google.com/s2/favicons?domain=${(() => { try { return new URL(link.url).hostname; } catch { return ""; } })()}&sz=32`}
+                      alt=""
+                      className="w-4 h-4"
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                    />
+                  ) : null}
+                </div>
+                <input
+                  value={link.title}
+                  onChange={(e) => updateLink(i, { title: e.target.value })}
+                  placeholder="Title"
+                  className="input flex-1 text-xs !py-1"
+                />
+                <button onClick={() => moveLink(i, i - 1)} disabled={i === 0} className="text-surface-500 hover:text-surface-300 disabled:opacity-30 cursor-pointer text-xs px-0.5">▲</button>
+                <button onClick={() => moveLink(i, i + 1)} disabled={i === links.length - 1} className="text-surface-500 hover:text-surface-300 disabled:opacity-30 cursor-pointer text-xs px-0.5">▼</button>
+                <button onClick={() => removeLink(i)} className="text-surface-600 hover:text-red-400 cursor-pointer"><Trash2 size={12} /></button>
+              </div>
+              <input
+                value={link.url}
+                onChange={(e) => updateLink(i, { url: e.target.value })}
+                placeholder="https://..."
+                className="input w-full text-xs !py-1"
+              />
+            </div>
+          ))}
+          {links.length === 0 && (
+            <p className="text-xs text-surface-500 py-2 text-center">
+              No links added. Default links will be shown.
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ─── Search Settings ───────────────────────────────────
+
+function SearchDisplaySettings({
+  options,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  onChange: (key: string, value: unknown) => void;
+}) {
+  return (
+    <>
+      <Field label="Default Search Engine">
+        <select
+          value={String(options.defaultEngine ?? "google")}
+          onChange={(e) => onChange("defaultEngine", e.target.value)}
+          className="input"
+        >
+          <option value="google">Google</option>
+          <option value="bing">Bing</option>
+          <option value="duckduckgo">DuckDuckGo</option>
+        </select>
+      </Field>
+      <p className="text-xs text-surface-500 mt-1">
+        You can cycle between engines by clicking the engine name in the search bar.
+      </p>
+    </>
+  );
+}
+
+// ─── Help Tab ─────────────────────────────────────────
+
+function HelpTabContent({ displayTypeId }: { displayTypeId: string }) {
+  const doc = getWidgetDoc(displayTypeId);
+
+  if (!doc) {
+    return (
+      <p className="text-xs text-surface-500">
+        No schema documentation available for this widget type.
+      </p>
+    );
+  }
+
+  const required = doc.fields.filter((f) => f.required);
+  const optional = doc.fields.filter((f) => !f.required);
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-medium text-surface-200">{doc.label}</h3>
+        <p className="text-xs text-surface-400 mt-1">{doc.summary}</p>
+      </div>
+
+      {/* Data shape */}
+      <div className="bg-surface-850 rounded-lg p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <span
+            className={cn(
+              "px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider",
+              doc.dataShape === "dynamic" && "bg-accent-500/15 text-accent-400",
+              doc.dataShape === "fixed" && "bg-amber-500/15 text-amber-400",
+              doc.dataShape === "none" && "bg-surface-700 text-surface-400",
+            )}
+          >
+            {doc.dataShape === "dynamic" ? "Dynamic" : doc.dataShape === "fixed" ? "Fixed" : "Self-Managed"}
+          </span>
+        </div>
+        <p className="text-[11px] text-surface-400 leading-relaxed">
+          {doc.dataShapeNote}
+        </p>
+      </div>
+
+      {/* Fields */}
+      {doc.fields.length > 0 && (
+        <div>
+          <h4 className="text-[10px] font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
+            Expected Fields
+          </h4>
+          <div className="space-y-1">
+            {required.map((f) => (
+              <div key={f.name} className="flex items-start gap-2 text-[11px]">
+                <code className="bg-surface-800 px-1.5 py-0.5 rounded text-surface-200 font-mono shrink-0">
+                  {f.name}
+                </code>
+                <span className="text-red-400 text-[9px] font-semibold shrink-0 mt-0.5">REQ</span>
+                <span className="text-surface-500">{f.type}</span>
+                <span className="text-surface-400 ml-auto text-right">{f.description}</span>
+              </div>
+            ))}
+            {optional.map((f) => (
+              <div key={f.name} className="flex items-start gap-2 text-[11px]">
+                <code className="bg-surface-800 px-1.5 py-0.5 rounded text-surface-300 font-mono shrink-0">
+                  {f.name}
+                </code>
+                <span className="text-surface-600 text-[9px] shrink-0 mt-0.5">opt</span>
+                <span className="text-surface-500">{f.type}</span>
+                <span className="text-surface-400 ml-auto text-right">{f.description}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Notes */}
+      {doc.notes && doc.notes.length > 0 && (
+        <div>
+          <h4 className="text-[10px] font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
+            Notes
+          </h4>
+          <ul className="space-y-1">
+            {doc.notes.map((note, i) => (
+              <li
+                key={i}
+                className="text-[11px] text-surface-400 leading-relaxed pl-2 border-l-2 border-surface-700"
+              >
+                {note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Stock Settings ───────────────────────────────────
+
+function StockDisplaySettings({
+  options,
+  onChange,
+}: {
+  options: Record<string, unknown>;
+  onChange: (key: string, value: unknown) => void;
+}) {
+  return (
+    <>
+      <Field label="Alpha Vantage Symbols (optional)">
+        <input
+          value={String(options.symbols ?? "")}
+          onChange={(e) => onChange("symbols", e.target.value)}
+          placeholder="AAPL, GOOGL, MSFT"
+          className="input"
+        />
+        <p className="text-[10px] text-surface-500 mt-1">
+          Comma-separated tickers for self-fetch mode. Leave empty to use pipeline data from any connected source.
+        </p>
+      </Field>
+    </>
   );
 }
 

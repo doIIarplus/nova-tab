@@ -14,7 +14,11 @@ export interface FilterCondition {
 
 export interface AggregationDef {
   sourceField: string;
-  operation: "sum" | "avg" | "min" | "max" | "count" | "count_distinct" | "first" | "last";
+  operation:
+    | "sum" | "avg" | "min" | "max"
+    | "count" | "count_distinct"
+    | "first" | "last"
+    | "median" | "p50" | "p95" | "p99";
   outputField: string;
   outputLabel?: string;
 }
@@ -101,6 +105,27 @@ export interface CustomExpressionStep extends TransformStepBase {
   outputType?: DataFieldDescriptor["type"];
 }
 
+export interface WindowFunctionStep extends TransformStepBase {
+  type: "window_function";
+  function:
+    | "row_number" | "rank"
+    | "running_total" | "moving_avg"
+    | "lag" | "lead"
+    | "percent_of_total";
+  sourceField: string;
+  outputField: string;
+  outputLabel?: string;
+  partitionBy?: string[];
+  orderBy?: { field: string; direction: "asc" | "desc" }[];
+  windowSize?: number;
+}
+
+export interface HavingStep extends TransformStepBase {
+  type: "having";
+  conditions: FilterCondition[];
+  logic: "and" | "or";
+}
+
 export type TransformStep =
   | FilterStep
   | SortStep
@@ -112,7 +137,9 @@ export type TransformStep =
   | LimitStep
   | TimeSeriesBucketStep
   | MergeStep
-  | CustomExpressionStep;
+  | CustomExpressionStep
+  | WindowFunctionStep
+  | HavingStep;
 
 export interface TransformPipeline {
   steps: TransformStep[];

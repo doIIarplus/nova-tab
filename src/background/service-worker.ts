@@ -61,6 +61,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "FETCH_URL_METADATA") {
+    handleFetchUrlMetadata(message.payload as { url: string }).then(sendResponse);
+    return true;
+  }
+
   sendResponse({ ok: true });
   return true;
 });
@@ -395,6 +400,101 @@ async function refreshGoogleConnector(typeId: string) {
   const instance = instances.find((i) => i.typeId === typeId && i.enabled);
   if (instance) {
     await executeFetch(instance.instanceId, instance);
+  }
+}
+
+// ─── URL metadata fetching ─────────────────────────────
+
+/** Try to fetch video title via YouTube oEmbed (public, no auth, no consent wall). */
+async function tryYouTubeOembed(
+  url: string,
+): Promise<{ title: string; favicon: string | null } | null> {
+  try {
+    const u = new URL(url);
+    const isYouTube =
+      u.hostname.includes("youtube.com") || u.hostname.includes("youtu.be");
+    if (!isYouTube) return null;
+
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+
+    const res = await fetch(oembedUrl, { signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as { title?: string; thumbnail_url?: string };
+    if (!data.title) return null;
+
+    return {
+      title: data.title,
+      favicon: `https://www.google.com/s2/favicons?domain=youtube.com&sz=32`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function handleFetchUrlMetadata(
+  payload: { url: string },
+): Promise<{ ok: boolean; data?: { title: string; favicon: string | null }; error?: string }> {
+  try {
+    // YouTube oEmbed — direct HTML fetch fails due to consent pages
+    const ytResult = await tryYouTubeOembed(payload.url);
+    if (ytResult) return { ok: true, data: ytResult };
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+
+    const res = await fetch(payload.url, {
+      signal: controller.signal,
+      headers: { "Accept": "text/html" },
+    });
+    clearTimeout(timeout);
+
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+
+    // Only read the first 16KB to extract <title> and <link rel="icon">
+    const reader = res.body?.getReader();
+    if (!reader) return { ok: false, error: "No body" };
+
+    let html = "";
+    const decoder = new TextDecoder();
+    while (html.length < 16384) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      html += decoder.decode(value, { stream: true });
+    }
+    reader.cancel();
+
+    // Extract title
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const title = titleMatch
+      ? titleMatch[1]!.replace(/\s+/g, " ").trim().slice(0, 200)
+      : new URL(payload.url).hostname;
+
+    // Extract favicon
+    const iconMatch = html.match(/<link[^>]*rel=["'](?:shortcut )?icon["'][^>]*href=["']([^"']+)["']/i)
+      ?? html.match(/<link[^>]*href=["']([^"']+)["'][^>]*rel=["'](?:shortcut )?icon["']/i);
+
+    let favicon: string | null = null;
+    if (iconMatch?.[1]) {
+      try {
+        favicon = new URL(iconMatch[1], payload.url).href;
+      } catch {
+        favicon = iconMatch[1];
+      }
+    } else {
+      // Fall back to Google's favicon service
+      favicon = `https://www.google.com/s2/favicons?domain=${new URL(payload.url).hostname}&sz=32`;
+    }
+
+    return { ok: true, data: { title, favicon } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Fetch failed" };
   }
 }
 

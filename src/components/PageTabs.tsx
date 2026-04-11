@@ -1,8 +1,12 @@
 import { useState, useRef, useEffect } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Lock, LockOpen, Shield } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { usePageStore, type Page } from "@/stores/page-store.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
+import { usePageSecurityStore } from "@/stores/page-security-store.js";
+import { deletePageLockConfig } from "@/core/auth/page-lock-store.js";
+import { PageUnlockModal } from "./PageUnlockModal.js";
+import { PageLockSetupModal } from "./PageLockSetupModal.js";
 
 export function PageTabs() {
   const pages = usePageStore((s) => s.pages);
@@ -14,9 +18,13 @@ export function PageTabs() {
   const removeWidgetsByPage = useWidgetStore((s) => s.removeWidgetsByPage);
   const widgets = useWidgetStore((s) => s.widgets);
 
+  const isUnlocked = usePageSecurityStore((s) => s.isUnlocked);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [unlockPageId, setUnlockPageId] = useState<string | null>(null);
+  const [setupPageId, setSetupPageId] = useState<string | null>(null);
   const editRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -54,8 +62,17 @@ export function PageTabs() {
   const confirmDelete = () => {
     if (confirmDeleteId) {
       removeWidgetsByPage(confirmDeleteId);
+      deletePageLockConfig(confirmDeleteId).catch(() => {});
       removePage(confirmDeleteId);
       setConfirmDeleteId(null);
+    }
+  };
+
+  const handlePageClick = (page: Page) => {
+    if (page.lockType && !isUnlocked(page.id)) {
+      setUnlockPageId(page.id);
+    } else {
+      setCurrentPage(page.id);
     }
   };
 
@@ -96,10 +113,10 @@ export function PageTabs() {
               return (
                 <div key={page.id} className="relative group/tab flex items-center shrink-0 mr-1">
                   <div
-                    onClick={() => !isEditing && setCurrentPage(page.id)}
+                    onClick={() => !isEditing && handlePageClick(page)}
                     onDoubleClick={() => startEditing(page)}
                     className={cn(
-                      "flex items-center px-3 py-1.5 rounded-full text-sm transition-all duration-200 cursor-pointer select-none",
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-all duration-200 cursor-pointer select-none",
                       isActive
                         ? "bg-surface-700/80 text-surface-100 shadow-sm"
                         : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/50",
@@ -107,6 +124,11 @@ export function PageTabs() {
                     role="tab"
                     aria-selected={isActive}
                   >
+                    {page.lockType && (
+                      isUnlocked(page.id)
+                        ? <LockOpen size={10} className="text-green-400/70 shrink-0" />
+                        : <Lock size={10} className="text-surface-500 shrink-0" />
+                    )}
                     {isEditing ? (
                       <input
                         ref={editRef}
@@ -124,6 +146,24 @@ export function PageTabs() {
                       <span className="truncate max-w-[120px]">{page.name}</span>
                     )}
                   </div>
+
+                  {/* Lock settings button */}
+                  {!isEditing && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSetupPageId(page.id);
+                      }}
+                      className={cn(
+                        "absolute -top-1 -left-1 w-4 h-4 rounded-full flex items-center justify-center",
+                        "bg-surface-800 border border-surface-700/50 text-surface-500 hover:text-accent-400 hover:border-accent-500/50",
+                        "opacity-0 group-hover/tab:opacity-100 transition-opacity duration-200 cursor-pointer",
+                      )}
+                      aria-label={`Lock settings for ${page.name}`}
+                    >
+                      <Shield size={8} />
+                    </button>
+                  )}
 
                   {pages.length > 1 && !isEditing && (
                     <button
@@ -155,6 +195,32 @@ export function PageTabs() {
           </button>
         </div>
       </div>
+
+      {/* Unlock modal */}
+      {unlockPageId && (() => {
+        const page = pages.find((p) => p.id === unlockPageId);
+        return page?.lockType ? (
+          <PageUnlockModal
+            pageId={page.id}
+            pageName={page.name}
+            lockType={page.lockType}
+            onClose={() => setUnlockPageId(null)}
+            onUnlocked={() => setUnlockPageId(null)}
+          />
+        ) : null;
+      })()}
+
+      {/* Lock setup modal */}
+      {setupPageId && (() => {
+        const page = pages.find((p) => p.id === setupPageId);
+        return page ? (
+          <PageLockSetupModal
+            pageId={page.id}
+            pageName={page.name}
+            onClose={() => setSetupPageId(null)}
+          />
+        ) : null;
+      })()}
 
       {/* Delete confirmation modal */}
       {confirmDeleteId && (

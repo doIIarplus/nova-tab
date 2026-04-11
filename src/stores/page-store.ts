@@ -5,6 +5,7 @@ import { syncStorage } from "@/core/storage/chrome-storage.js";
 export interface Page {
   id: string;
   name: string;
+  lockType?: "pin" | "totp";
 }
 
 interface PageStore {
@@ -62,7 +63,13 @@ export const usePageStore = create<PageStore>()(
     }),
     {
       name: "nova-tab-pages",
+      version: 1,
       storage: syncStorage,
+      migrate: (persisted: any) => {
+        // v0 → v1: lockType field added to Page (undefined = no lock)
+        // No transform needed — existing pages without lockType work as-is
+        return persisted;
+      },
     },
   ),
 );

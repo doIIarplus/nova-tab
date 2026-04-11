@@ -4,6 +4,8 @@ import type { WidgetConfig } from "@/core/types/widget.js";
 import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
 import { executePipeline } from "@/core/pipeline/engine.js";
 import { getStoredData } from "@/stores/connector-store.js";
+import { resolveDerivedDataset } from "@/core/pipeline/derived-resolver.js";
+import { resolveManualDataset } from "@/core/pipeline/manual-resolver.js";
 
 function datasetToTable(
   fields: Record<string, DataFieldDescriptor>,
@@ -17,6 +19,20 @@ export function useWidgetData(config: WidgetConfig) {
     queries: config.dataSources.map((source) => ({
       queryKey: ["widget-data", config.instanceId, source.connectorInstanceId],
       queryFn: async () => {
+        // Manual datasets are stored inline in the store
+        if (source.connectorInstanceId.startsWith("manual-")) {
+          return resolveManualDataset(source.connectorInstanceId);
+        }
+
+        // Derived datasets are resolved by executing their query
+        if (source.connectorInstanceId.startsWith("derived-")) {
+          try {
+            return await resolveDerivedDataset(source.connectorInstanceId);
+          } catch {
+            return null;
+          }
+        }
+
         const entry = await getStoredData(source.connectorInstanceId);
         if (!entry) return null;
         if (entry.status === "error" && entry.dataset.records.length === 0) {

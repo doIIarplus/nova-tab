@@ -26,6 +26,9 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
   const valueField = (options.valueField as string) ?? Object.keys(data.fields)[1] ?? "";
   const colors = (options.colors as string[]) ?? DEFAULT_COLORS;
   const showLegend = (options.showLegend as boolean) ?? true;
+  const showDataLabels = (options.showDataLabels as boolean) ?? false;
+
+  const chartTitle = (options.chartTitle as string) ?? "";
 
   const chartData = data.rows.map((row) => ({
     name: String(row[nameField] ?? ""),
@@ -33,9 +36,15 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
   }));
 
   return (
-    <div className="h-full w-full">
+    <div className="h-full w-full flex flex-col">
+      {chartTitle && (
+        <div className="text-center text-xs font-medium text-surface-300 pb-1 flex-shrink-0">
+          {chartTitle}
+        </div>
+      )}
+      <div className="flex-1 min-h-0">
       <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
+        <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
           <Pie
             data={chartData}
             dataKey="value"
@@ -46,6 +55,7 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
             innerRadius="45%"
             paddingAngle={2}
             strokeWidth={0}
+            label={showDataLabels ? { fill: "#9ca3af", fontSize: 10 } : false}
           >
             {chartData.map((_, i) => (
               <Cell key={i} fill={colors[i % colors.length]} />
@@ -67,6 +77,7 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
           )}
         </PieChart>
       </ResponsiveContainer>
+      </div>
     </div>
   );
 }

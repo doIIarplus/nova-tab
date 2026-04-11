@@ -67,6 +67,7 @@ export interface WidgetConfig {
 }
 
 export interface WidgetRenderProps {
+  config: WidgetConfig;
   data: DataTable | null;
   options: Record<string, unknown>;
   dataStatus: "loading" | "fresh" | "stale" | "error";

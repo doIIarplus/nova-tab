@@ -15,9 +15,13 @@ import {
   Quote,
   Code2,
   Minus,
+  Table2,
+  ImagePlus,
+  CalendarDays,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { Editor, Range } from "@tiptap/core";
+import { compressImage } from "./extensions/image-utils.js";
 
 export interface SlashCommandItem {
   title: string;
@@ -89,6 +93,46 @@ export const SLASH_ITEMS: SlashCommandItem[] = [
     icon: Minus,
     command: ({ editor, range }) =>
       editor.chain().focus().deleteRange(range).setHorizontalRule().run(),
+  },
+  {
+    title: "Table",
+    description: "Insert a table",
+    icon: Table2,
+    command: ({ editor, range }) =>
+      editor.chain().focus().deleteRange(range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
+  {
+    title: "Image",
+    description: "Upload an image",
+    icon: ImagePlus,
+    command: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (file) {
+          const src = await compressImage(file, 1200);
+          editor.chain().focus().setImage({ src }).run();
+        }
+      };
+      input.click();
+    },
+  },
+  {
+    title: "Today's Date",
+    description: "Insert today's date",
+    icon: CalendarDays,
+    command: ({ editor, range }) =>
+      editor.chain().focus().deleteRange(range).insertDateChip().run(),
+  },
+  {
+    title: "Pick Date",
+    description: "Insert a date chip — click it to choose a date",
+    icon: CalendarDays,
+    command: ({ editor, range }) =>
+      editor.chain().focus().deleteRange(range).insertDateChip().run(),
   },
 ];
 

@@ -30,6 +30,12 @@ export default defineManifest({
     "https://api.anthropic.com/*",
     "https://bridge.simplefin.org/*",
     "http://localhost/*",
+    "https://www.alphavantage.co/*",
+    "https://seats.aero/*",
+    "https://api.frankfurter.app/*",
+    "https://api.open-meteo.com/*",
+    "https://www.airnowapi.org/*",
+    "https://api.ouraring.com/*",
   ],
 
   optional_host_permissions: [

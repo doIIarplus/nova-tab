@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Database, Plus, X, Trash2, RefreshCw, Check, AlertCircle,
-  Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet,
+  Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet, Table2,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useConnectorStore } from "@/stores/connector-store.js";
@@ -11,6 +11,7 @@ import { storeCredential, deleteCredential } from "@/core/auth/token-cache.js";
 import { setApiKey } from "@/core/auth/api-key-store.js";
 import { authenticateGoogle } from "@/core/auth/oauth-manager.js";
 import type { ConnectorInstanceConfig, StoredCredential } from "@/core/types/connector.js";
+import { ManualDatasetManager } from "./ManualDatasetEditor.js";
 
 registerAllConnectors();
 
@@ -25,7 +26,7 @@ const iconMap: Record<string, React.ReactNode> = {
   globe: <Globe size={16} />,
 };
 
-export function ConnectorManager() {
+export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }) {
   const [open, setOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
   const instances = useConnectorStore((s) => s.instances);
@@ -105,6 +106,18 @@ export function ConnectorManager() {
               </div>
             )}
 
+            {/* Manual tables */}
+            {onOpenTables && (
+              <button
+                onClick={() => { onOpenTables(); setOpen(false); }}
+                className="flex items-center gap-2 w-full px-2 py-1.5 mb-3 rounded-lg text-sm text-surface-300 hover:bg-surface-800 transition-colors text-left"
+              >
+                <Table2 size={16} className="text-teal-400" />
+                <span>Tables</span>
+                <span className="text-[10px] text-surface-500 ml-auto">custom data</span>
+              </button>
+            )}
+
             {/* Add new */}
             {addingType ? (
               <AddConnectorForm
@@ -138,6 +151,7 @@ export function ConnectorManager() {
           </div>
         </>
       )}
+
     </div>
   );
 }

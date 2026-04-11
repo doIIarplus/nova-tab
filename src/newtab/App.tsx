@@ -1,16 +1,19 @@
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
-import { Search, Settings, Menu, X, ClipboardPaste } from "lucide-react";
+import { Search, Settings, Menu, X, ClipboardPaste, BookOpen } from "lucide-react";
 import { GridContainer } from "@/grid/GridContainer.js";
 import { WidgetPicker } from "@/components/WidgetPicker.js";
 import { GridConfigPanel } from "@/grid/GridConfigPanel.js";
 import { ConnectorManager } from "@/components/ConnectorManager.js";
+import { ManualDatasetManager } from "@/components/ManualDatasetEditor.js";
 import { ThemeToggle } from "@/components/ThemeToggle.js";
-import { DataExplorer } from "@/components/DataExplorer.js";
+import { QueryWorkbench } from "@/components/query-workbench/QueryWorkbench.js";
 import { GlobalSettings } from "@/components/GlobalSettings.js";
+import { WidgetDocsModal } from "@/components/WidgetDocsModal.js";
 import { PageTabs } from "@/components/PageTabs.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import { useThemeStore } from "@/stores/theme-store.js";
+import { usePageSecurityStore } from "@/stores/page-security-store.js";
 import { getAppThemeById, appThemeToVars } from "@/core/themes/app-themes.js";
 import type { WidgetConfig } from "@/core/types/widget.js";
 
@@ -83,8 +86,16 @@ export default function App() {
   const clipboard = useWidgetStore((s) => s.clipboard);
   const pasteWidget = useWidgetStore((s) => s.pasteWidget);
   const currentPageId = usePageStore((s) => s.currentPageId);
-  const [showDataExplorer, setShowDataExplorer] = useState(false);
+  const [showWorkbench, setShowWorkbench] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showTables, setShowTables] = useState(false);
+  const [showDocs, setShowDocs] = useState(false);
+
+  // Hydrate page security session store (chrome.storage.session)
+  const hydratePageSecurity = usePageSecurityStore((s) => s.hydrate);
+  useEffect(() => {
+    hydratePageSecurity();
+  }, [hydratePageSecurity]);
 
   // Apply text scale to document root
   const textScale = useThemeStore((s) => s.textScale);
@@ -233,19 +244,27 @@ export default function App() {
               </button>
             )}
             <div className="h-px bg-surface-700/50 my-0.5" />
-            <ConnectorManager />
+            <ConnectorManager onOpenTables={() => { setShowTables(true); setMenuOpen(false); }} />
             <div className="h-px bg-surface-700/50 my-0.5" />
             <button
-              onClick={() => { setShowDataExplorer(true); setMenuOpen(false); }}
-              aria-label="Explore data"
+              onClick={() => { setShowWorkbench(true); setMenuOpen(false); }}
+              aria-label="Query workbench"
               className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
             >
               <Search size={16} />
-              <span>Explore</span>
+              <span>Query</span>
             </button>
             <div className="h-px bg-surface-700/50 my-0.5" />
             <GridConfigPanel />
             <ThemeToggle />
+            <button
+              onClick={() => { setShowDocs(true); setMenuOpen(false); }}
+              aria-label="Widget documentation"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+            >
+              <BookOpen size={16} />
+              <span>Docs</span>
+            </button>
             <button
               onClick={() => { setShowSettings(true); setMenuOpen(false); }}
               aria-label="Global settings"
@@ -265,8 +284,10 @@ export default function App() {
         </button>
       </div>
 
-      {showDataExplorer && <DataExplorer onClose={() => setShowDataExplorer(false)} />}
+      {showWorkbench && <QueryWorkbench onClose={() => setShowWorkbench(false)} />}
       {showSettings && <GlobalSettings onClose={() => setShowSettings(false)} />}
+      {showTables && <ManualDatasetManager onClose={() => setShowTables(false)} />}
+      {showDocs && <WidgetDocsModal onClose={() => setShowDocs(false)} />}
     </div>
   );
 }

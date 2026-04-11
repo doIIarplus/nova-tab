@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { syncStorage } from "@/core/storage/chrome-storage.js";
+import { localStorage_ } from "@/core/storage/chrome-storage.js";
 import type { WidgetConfig, WidgetLayout } from "@/core/types/widget.js";
 
 /** Storage key prefixes that hold per-widget instance data */
@@ -130,7 +130,7 @@ export const useWidgetStore = create<WidgetStore>()(
     }),
     {
       name: "nova-tab-widgets",
-      storage: syncStorage,
+      storage: localStorage_,
       version: 1,
       partialize: (state) => ({ widgets: state.widgets }),
       migrate: (persisted: any) => {

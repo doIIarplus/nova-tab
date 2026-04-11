@@ -13,11 +13,14 @@ import type {
   TimeSeriesBucketStep,
   MergeStep,
   CustomExpressionStep,
+  WindowFunctionStep,
+  HavingStep,
   FilterCondition,
   AggregationDef,
 } from "@/core/types/transform.js";
 import { resolveDateMacro } from "./date-macros.js";
 import { evaluateExpression } from "./sandbox.js";
+import { executeWindowFunction } from "./window-functions.js";
 
 export function executePipeline(
   sources: Map<string, DataTable>,
@@ -71,6 +74,10 @@ function executeStep(table: DataTable, step: TransformStep): DataTable {
       return executeTimeSeriesBucket(table, step);
     case "custom_expression":
       return executeCustomExpression(table, step);
+    case "window_function":
+      return executeWindowFunction(table, step as WindowFunctionStep);
+    case "having":
+      return executeHaving(table, step as HavingStep);
     case "merge":
       return table;
     default:
@@ -256,6 +263,13 @@ function computeAggregation(
       return vals[0] ?? null;
     case "last":
       return vals[vals.length - 1] ?? null;
+    case "median":
+    case "p50":
+      return percentile(vals, 0.5);
+    case "p95":
+      return percentile(vals, 0.95);
+    case "p99":
+      return percentile(vals, 0.99);
     default:
       return null;
   }
@@ -472,6 +486,29 @@ function executeCustomExpression(
   }
 
   return table;
+}
+
+function percentile(
+  vals: (string | number | boolean | null)[],
+  p: number,
+): number {
+  const nums = vals.map(Number).filter((n) => !isNaN(n)).sort((a, b) => a - b);
+  if (nums.length === 0) return 0;
+  const idx = (nums.length - 1) * p;
+  const lower = Math.floor(idx);
+  const upper = Math.ceil(idx);
+  if (lower === upper) return nums[lower]!;
+  return nums[lower]! + (nums[upper]! - nums[lower]!) * (idx - lower);
+}
+
+function executeHaving(table: DataTable, step: HavingStep): DataTable {
+  const rows = table.rows.filter((row) => {
+    const results = step.conditions.map((c) => matchesCondition(row, c));
+    return step.logic === "and"
+      ? results.every(Boolean)
+      : results.some(Boolean);
+  });
+  return { fields: table.fields, rows };
 }
 
 function pad(n: number): string {

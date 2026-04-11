@@ -16,6 +16,7 @@ import { ListDisplay } from "@/widgets/displays/ListDisplay.js";
 import { BarChartDisplay } from "@/widgets/displays/BarChartDisplay.js";
 import { LineChartDisplay } from "@/widgets/displays/LineChartDisplay.js";
 import { PieChartDisplay } from "@/widgets/displays/PieChartDisplay.js";
+import { HeatmapDisplay } from "@/widgets/displays/HeatmapDisplay.js";
 import { CalendarView } from "@/widgets/displays/CalendarView.js";
 import { Timeline } from "@/widgets/displays/Timeline.js";
 import { MarkdownDisplay } from "@/widgets/displays/MarkdownDisplay.js";
@@ -24,6 +25,13 @@ import { AccountsWidget } from "@/widgets/displays/AccountsWidget.js";
 import { ChatWidget } from "@/widgets/interactive/ChatWidget.js";
 import { NotesWidget } from "@/widgets/interactive/NotesWidget.js";
 import { CardBenefitsWidget } from "@/widgets/interactive/CardBenefitsWidget.js";
+import { TimerWidget } from "@/widgets/interactive/TimerWidget.js";
+import { StopwatchWidget } from "@/widgets/interactive/StopwatchWidget.js";
+import { SearchWidget } from "@/widgets/interactive/SearchWidget.js";
+import { WeatherWidget } from "@/widgets/displays/WeatherWidget.js";
+import { AirQualityWidget } from "@/widgets/displays/AirQualityWidget.js";
+import { StockWidget } from "@/widgets/displays/StockWidget.js";
+import { OuraWidget } from "@/widgets/displays/OuraWidget.js";
 
 type StaticWidgetComponent = React.ComponentType<{ config: WidgetConfig }>;
 type DataWidgetComponent = React.ComponentType<import("@/core/types/widget.js").WidgetRenderProps>;
@@ -35,6 +43,9 @@ const staticWidgets: Record<string, StaticWidgetComponent> = {
   chat: ChatWidget,
   notes: NotesWidget,
   "card-benefits": CardBenefitsWidget,
+  timer: TimerWidget,
+  stopwatch: StopwatchWidget,
+  search: SearchWidget,
 };
 
 const dataWidgets: Record<string, DataWidgetComponent> = {
@@ -49,6 +60,11 @@ const dataWidgets: Record<string, DataWidgetComponent> = {
   markdown: MarkdownDisplay,
   "credit-cards": CreditCardWidget,
   accounts: AccountsWidget,
+  heatmap: HeatmapDisplay,
+  weather: WeatherWidget,
+  "air-quality": AirQualityWidget,
+  oura: OuraWidget,
+  stock: StockWidget,
 };
 
 interface WidgetShellProps {
@@ -150,6 +166,7 @@ function DataWidgetShell({
       <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
         {DataComponent ? (
           <DataComponent
+            config={config}
             data={data}
             options={config.displayOptions}
             dataStatus={dataStatus}

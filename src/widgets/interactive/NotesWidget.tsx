@@ -56,7 +56,7 @@ export function NotesWidget({ config }: { config: WidgetConfig }) {
   const [currentHtml, setCurrentHtml] = useState("");
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const showWordCount = config.displayOptions.showWordCount !== false;
+  const showWordCount = config.displayOptions.showWordCount === true;
   const theme = useMemo(() => resolveTheme(config.displayOptions), [config.displayOptions]);
 
   useEffect(() => {
