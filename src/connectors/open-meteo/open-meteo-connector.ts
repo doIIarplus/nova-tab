@@ -90,6 +90,7 @@ export class OpenMeteoConnector extends BaseConnector {
       sunrise: { type: "datetime", label: "Sunrise" },
       sunset: { type: "datetime", label: "Sunset" },
       isDay: { type: "boolean", label: "Is Daytime" },
+      tempUnit: { type: "string", label: "Temp Unit" },
     },
     defaultRefreshIntervalMs: 1_800_000, // 30 min
     minRefreshIntervalMs: 600_000,
@@ -133,6 +134,7 @@ export class OpenMeteoConnector extends BaseConnector {
       const daily = json.daily;
 
       const records: Record<string, string | number | boolean | null>[] = [];
+      const tempUnitMarker = tempUnit === "fahrenheit" ? "F" : "C";
 
       for (let i = 0; i < daily.time.length; i++) {
         const code = daily.weather_code[i] ?? 0;
@@ -154,6 +156,7 @@ export class OpenMeteoConnector extends BaseConnector {
           sunrise: daily.sunrise[i],
           sunset: daily.sunset[i],
           isDay: i === 0 ? !!current.is_day : null,
+          tempUnit: tempUnitMarker,
         });
       }
 

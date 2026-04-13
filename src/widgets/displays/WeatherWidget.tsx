@@ -22,7 +22,7 @@ function weatherIcon(code: number | null, isDay: boolean | null, size = 28) {
   return <Sun {...props} className="text-yellow-400" />;
 }
 
-export function WeatherWidget({ data, options }: WidgetRenderProps) {
+export function WeatherWidget({ data, options, onUpdateOption }: WidgetRenderProps) {
   if (!data || data.rows.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-surface-500 text-sm">
@@ -33,7 +33,25 @@ export function WeatherWidget({ data, options }: WidgetRenderProps) {
 
   const today = data.rows[0]!;
   const forecast = data.rows.slice(1, 7);
-  const unit = (options.temperatureUnit as string) === "celsius" ? "°C" : "°F";
+  const sourceUnit: "C" | "F" = today.tempUnit === "C" ? "C" : "F";
+  const displayUnit: "C" | "F" =
+    options.temperatureUnit === "celsius" ? "C"
+    : options.temperatureUnit === "fahrenheit" ? "F"
+    : sourceUnit;
+  const unit = displayUnit === "C" ? "°C" : "°F";
+  const convertTemp = (v: unknown): number | null => {
+    if (v == null || typeof v !== "number") return null;
+    if (sourceUnit === displayUnit) return v;
+    return sourceUnit === "F" ? ((v - 32) * 5) / 9 : (v * 9) / 5 + 32;
+  };
+  const toggleUnit = () => {
+    onUpdateOption?.("temperatureUnit", displayUnit === "C" ? "fahrenheit" : "celsius");
+  };
+
+  const tempCurrent = convertTemp(today.tempCurrent);
+  const tempMax = convertTemp(today.tempMax);
+  const tempMin = convertTemp(today.tempMin);
+  const feelsLike = convertTemp(today.feelsLike);
 
   return (
     <div className="h-full flex flex-col justify-center gap-3 text-surface-200 overflow-hidden">
@@ -45,8 +63,15 @@ export function WeatherWidget({ data, options }: WidgetRenderProps) {
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2">
             <span className="text-3xl font-light tabular-nums">
-              {today.tempCurrent != null ? Math.round(today.tempCurrent as number) : Math.round(((today.tempMax as number) + (today.tempMin as number)) / 2)}
-              <span className="text-lg text-surface-400">{unit}</span>
+              {tempCurrent != null ? Math.round(tempCurrent) : tempMax != null && tempMin != null ? Math.round((tempMax + tempMin) / 2) : "—"}
+              <button
+                type="button"
+                onClick={toggleUnit}
+                title={`Switch to ${displayUnit === "C" ? "Fahrenheit" : "Celsius"}`}
+                className="text-lg text-surface-400 hover:text-surface-100 transition-colors cursor-pointer"
+              >
+                {unit}
+              </button>
             </span>
           </div>
           <div className="text-xs text-surface-400 truncate">
@@ -55,16 +80,16 @@ export function WeatherWidget({ data, options }: WidgetRenderProps) {
           </div>
         </div>
         <div className="text-right text-xs text-surface-400 flex-shrink-0 space-y-0.5">
-          <div>H: {Math.round(today.tempMax as number)}{unit}</div>
-          <div>L: {Math.round(today.tempMin as number)}{unit}</div>
+          <div>H: {tempMax != null ? Math.round(tempMax) : "—"}{unit}</div>
+          <div>L: {tempMin != null ? Math.round(tempMin) : "—"}{unit}</div>
         </div>
       </div>
 
       {/* Details row */}
       <div className="flex items-center gap-3 text-xs text-surface-400">
-        {today.feelsLike != null && (
+        {feelsLike != null && (
           <span className="flex items-center gap-1">
-            <Thermometer size={11} /> Feels {Math.round(today.feelsLike as number)}{unit}
+            <Thermometer size={11} /> Feels {Math.round(feelsLike)}{unit}
           </span>
         )}
         {today.humidity != null && (
@@ -91,6 +116,8 @@ export function WeatherWidget({ data, options }: WidgetRenderProps) {
             {forecast.map((day, i) => {
               const d = new Date(day.date as string);
               const dayName = d.toLocaleDateString("en-US", { weekday: "short" });
+              const dayMax = convertTemp(day.tempMax);
+              const dayMin = convertTemp(day.tempMin);
               return (
                 <div
                   key={i}
@@ -99,9 +126,9 @@ export function WeatherWidget({ data, options }: WidgetRenderProps) {
                   <span className="text-[10px] text-surface-400 uppercase">{dayName}</span>
                   {weatherIcon(day.weatherCode as number, true, 18)}
                   <div className="text-xs tabular-nums">
-                    <span className="text-surface-200">{Math.round(day.tempMax as number)}°</span>
+                    <span className="text-surface-200">{dayMax != null ? Math.round(dayMax) : "—"}°</span>
                     <span className="text-surface-500 mx-0.5">/</span>
-                    <span className="text-surface-500">{Math.round(day.tempMin as number)}°</span>
+                    <span className="text-surface-500">{dayMin != null ? Math.round(dayMin) : "—"}°</span>
                   </div>
                   {day.precipProbability != null && (day.precipProbability as number) > 0 && (
                     <span className="text-[9px] text-blue-400">
