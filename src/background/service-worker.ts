@@ -14,6 +14,11 @@ chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONT
 
 chrome.runtime.onInstalled.addListener(() => {
   scheduleAllConnectors();
+  // On install / update (extension reload counts as "update") immediately
+  // retry any instance whose last fetch errored. This ensures stale errors
+  // from a previous code version don't survive a reload until the next
+  // 30-min alarm tick.
+  retryErroredInstances();
 });
 
 // Also reschedule on startup (service worker can restart)
@@ -132,6 +137,38 @@ async function refreshGoogleToken(
     });
   } catch {
     return null;
+  }
+}
+
+/** Reset the circuit-breaker error counter for an instance, so an immediate
+ *  retry isn't blocked even if the stale state had many consecutive errors. */
+async function clearStoredError(instanceId: string): Promise<void> {
+  try {
+    const key = DATA_PREFIX + instanceId;
+    const result = await chrome.storage.local.get(key);
+    const prev = result[key] as StoredDataEntry | undefined;
+    if (!prev) return;
+    await chrome.storage.local.set({
+      [key]: { ...prev, consecutiveErrors: 0 },
+    });
+  } catch { /* ignore */ }
+}
+
+/** On reload, immediately refetch any instance whose last stored entry errored.
+ *  Common case: a code fix lands but the stored error state survives until the
+ *  next alarm tick. This forces a clean retry with the latest code. */
+async function retryErroredInstances() {
+  const instances = await getInstances();
+  for (const instance of instances) {
+    if (!instance.enabled) continue;
+    try {
+      const key = DATA_PREFIX + instance.instanceId;
+      const result = await chrome.storage.local.get(key);
+      const prev = result[key] as StoredDataEntry | undefined;
+      if (!prev || prev.status !== "error") continue;
+      await clearStoredError(instance.instanceId);
+      executeFetch(instance.instanceId, instance).catch(() => { /* ignore */ });
+    } catch { /* ignore */ }
   }
 }
 

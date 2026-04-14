@@ -16,8 +16,10 @@ export function useChartColors() {
     const tooltipText = getCssVar("--color-surface-200") || "#e5e7eb";
     const gridStroke = getCssVar("--color-surface-700") || "rgba(255,255,255,0.06)";
 
+    // Minimum readable size across all chart text. Bumping these here
+    // propagates to every widget that uses useChartColors().
     return {
-      tick: { fill: tickColor, fontSize: 11 },
+      tick: { fill: tickColor, fontSize: 12 },
       axisLine: { stroke: gridStroke },
       grid: gridStroke,
       tooltip: {
@@ -25,10 +27,10 @@ export function useChartColors() {
         border: `1px solid ${gridStroke}`,
         borderRadius: 8,
         color: tooltipText,
-        fontSize: 12,
+        fontSize: 13,
       },
-      legend: { fontSize: 11, color: tickColor },
-      label: { fill: tickColor, fontSize: 10 },
+      legend: { fontSize: 12, color: tickColor },
+      label: { fill: tickColor, fontSize: 12 },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [themeId, mode]);

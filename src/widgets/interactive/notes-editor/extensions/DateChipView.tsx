@@ -155,7 +155,29 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
 
   const rawDate = node.attrs.date;
   const dateObj = rawDate === "today" ? new Date() : parseISO(rawDate);
-  const dateStr = format(dateObj, "EEE, MMM d, yyyy");
+
+  // Day diff from "today" (midnight-aligned) to color the chip by urgency
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfTarget = new Date(dateObj);
+  startOfTarget.setHours(0, 0, 0, 0);
+  const diffDays = Math.round(
+    (startOfTarget.getTime() - startOfToday.getTime()) / 86400000,
+  );
+  const urgency: "past" | "urgent" | "soon" | "upcoming" =
+    diffDays < 0 ? "past"
+    : diffDays <= 4 ? "urgent"
+    : diffDays <= 10 ? "soon"
+    : "upcoming";
+
+  const relativeLabel =
+    diffDays === 0 ? "Today"
+    : diffDays === 1 ? "Tomorrow"
+    : diffDays === 2 ? "In 2 days"
+    : null;
+  const dateStr = relativeLabel
+    ? `${format(dateObj, "EEE, MMM d, yyyy")} (${relativeLabel})`
+    : format(dateObj, "EEE, MMM d, yyyy");
 
   // Close on outside click — only close if click is outside both picker AND chip
   useEffect(() => {
@@ -213,6 +235,7 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
       contentEditable={false}
       data-type="date-chip"
       data-date={node.attrs.date}
+      data-urgency={urgency}
     >
       <span ref={chipRef} onClick={handleChipClick} className="inline-flex items-center gap-1 cursor-pointer">
         <CalendarDays size={12} />

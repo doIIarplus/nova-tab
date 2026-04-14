@@ -13,6 +13,7 @@ import { PageUnlockModal } from "./PageUnlockModal.js";
 import { PageLockSetupModal } from "./PageLockSetupModal.js";
 import { PageExportModal } from "./PageExportModal.js";
 import { PageImportModal } from "./PageImportModal.js";
+import { PageTemplatePicker } from "./PageTemplatePicker.js";
 
 export function PageTabs() {
   const pages = usePageStore((s) => s.pages);
@@ -34,6 +35,7 @@ export function PageTabs() {
   const [setupPageId, setSetupPageId] = useState<string | null>(null);
   const [exportPageId, setExportPageId] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [menuPageId, setMenuPageId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const editRef = useRef<HTMLInputElement>(null);
@@ -79,7 +81,7 @@ export function PageTabs() {
   };
 
   const handleAddPage = () => {
-    addPage(`Page ${pages.length + 1}`);
+    setShowTemplatePicker(true);
   };
 
   const handleDeletePage = (id: string) => {
@@ -168,6 +170,9 @@ export function PageTabs() {
         </div>
         {showImport && (
           <PageImportModal onClose={() => setShowImport(false)} />
+        )}
+        {showTemplatePicker && (
+          <PageTemplatePicker onClose={() => setShowTemplatePicker(false)} />
         )}
       </>
     );
@@ -351,6 +356,11 @@ export function PageTabs() {
       {/* Import modal */}
       {showImport && (
         <PageImportModal onClose={() => setShowImport(false)} />
+      )}
+
+      {/* Template picker */}
+      {showTemplatePicker && (
+        <PageTemplatePicker onClose={() => setShowTemplatePicker(false)} />
       )}
 
       {/* Delete confirmation modal */}

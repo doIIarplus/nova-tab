@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Database, X, Play, Code, Rows3, Loader2, Save, Zap } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
-import { getStoredData, useConnectorStore } from "@/stores/connector-store.js";
+import { getStoredData, setStoredData, useConnectorStore } from "@/stores/connector-store.js";
 import { useDerivedDatasetStore } from "@/stores/derived-dataset-store.js";
 import { useManualDatasetStore } from "@/stores/manual-dataset-store.js";
 import { resolveDerivedDataset } from "@/core/pipeline/derived-resolver.js";
@@ -274,7 +274,8 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
         const table = await resolveDerivedDataset(src.id);
         sourceMap.set(src.alias, table);
       } else if (live) {
-        // Fetch directly from the connector API
+        // Fetch directly from the connector API and persist the result so
+        // widgets reading from chrome.storage see the refreshed data.
         const inst = instances.find((i) => i.instanceId === src.id);
         if (!inst) continue;
         const connector = connectorRegistry.getConnector(inst.typeId);
@@ -288,6 +289,16 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
           sourceMap.set(src.alias, {
             fields: result.data.fields,
             rows: result.data.records,
+          });
+          const refreshMs =
+            inst.refreshIntervalMs ?? connector.manifest.defaultRefreshIntervalMs ?? 600_000;
+          await setStoredData({
+            connectorInstanceId: inst.instanceId,
+            dataset: { ...result.data, connectorInstanceId: inst.instanceId },
+            fetchedAt: Date.now(),
+            expiresAt: Date.now() + refreshMs,
+            status: "fresh",
+            consecutiveErrors: 0,
           });
         } else if (result.error) {
           throw new Error(`${src.displayName}: ${result.error.message}`);

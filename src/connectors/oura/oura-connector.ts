@@ -12,6 +12,7 @@ const DATA_TYPE_ENDPOINTS: Record<string, string> = {
   daily_activity: "v2/usercollection/daily_activity",
   daily_readiness: "v2/usercollection/daily_readiness",
   heart_rate: "v2/usercollection/heartrate",
+  sleep: "v2/usercollection/sleep",
 };
 
 const SCHEMAS: Record<string, Record<string, DataFieldDescriptor>> = {
@@ -65,6 +66,23 @@ const SCHEMAS: Record<string, Record<string, DataFieldDescriptor>> = {
     bpm: { type: "number", label: "Heart Rate (BPM)" },
     source: { type: "string", label: "Source" },
   },
+  sleep: {
+    date: { type: "datetime", label: "Date" },
+    bedtimeStart: { type: "datetime", label: "Bedtime" },
+    bedtimeEnd: { type: "datetime", label: "Wake Time" },
+    sleepPhases: { type: "string", label: "Phases (5-min)" },
+    totalSleep: { type: "number", label: "Total Sleep (hrs)" },
+    remSleep: { type: "number", label: "REM Sleep (hrs)" },
+    deepSleep: { type: "number", label: "Deep Sleep (hrs)" },
+    lightSleep: { type: "number", label: "Light Sleep (hrs)" },
+    awakeTime: { type: "number", label: "Awake Time (hrs)" },
+    efficiency: { type: "number", label: "Efficiency %" },
+    latency: { type: "number", label: "Latency (min)" },
+    averageHR: { type: "number", label: "Avg Heart Rate" },
+    lowestHR: { type: "number", label: "Lowest HR" },
+    averageHRV: { type: "number", label: "Avg HRV (ms)" },
+    respiratoryRate: { type: "number", label: "Respiratory Rate" },
+  },
 };
 
 export class OuraConnector extends BaseConnector {
@@ -82,6 +100,7 @@ export class OuraConnector extends BaseConnector {
         default: "daily_sleep",
         options: [
           { label: "Daily Sleep", value: "daily_sleep" },
+          { label: "Sleep Stages", value: "sleep" },
           { label: "Daily Activity", value: "daily_activity" },
           { label: "Daily Readiness", value: "daily_readiness" },
           { label: "Heart Rate", value: "heart_rate" },
@@ -100,7 +119,7 @@ export class OuraConnector extends BaseConnector {
         ],
       },
     ],
-    provides: ["oura-sleep", "oura-activity", "oura-readiness", "oura-heartrate"],
+    provides: ["oura-sleep", "oura-sleep-stages", "oura-activity", "oura-readiness", "oura-heartrate"],
     outputSchema: SCHEMAS.daily_sleep!,
     defaultRefreshIntervalMs: 1_800_000, // 30 min
     minRefreshIntervalMs: 600_000,
@@ -125,31 +144,57 @@ export class OuraConnector extends BaseConnector {
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - daysBack);
-    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
+
+    // heartrate requires ISO 8601 datetimes (start_datetime/end_datetime);
+    // daily_* endpoints use date-only (start_date/end_date).
+    const isHeartRate = dataType === "heart_rate";
+    const baseParams = new URLSearchParams();
+    if (isHeartRate) {
+      baseParams.set("start_datetime", startDate.toISOString());
+      baseParams.set("end_datetime", endDate.toISOString());
+    } else {
+      baseParams.set("start_date", fmtDate(startDate));
+      baseParams.set("end_date", fmtDate(endDate));
+    }
 
     try {
-      const url = `https://api.ouraring.com/${endpoint}?start_date=${fmt(startDate)}&end_date=${fmt(endDate)}`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${credential.apiKey}` },
-      });
+      // Paginate via next_token. Cap total pages to avoid runaway loops on
+      // very wide windows (e.g. 90 days of 5-min heart-rate samples).
+      const MAX_PAGES = 100;
+      const rawData: any[] = [];
+      let nextToken: string | null = null;
+      let page = 0;
 
-      if (res.status === 401 || res.status === 403) {
-        return this.error("AUTH_EXPIRED", "Invalid or expired access token", dataType);
-      }
-      if (res.status === 429) {
-        return this.error("RATE_LIMITED", "Rate limit exceeded", dataType);
-      }
-      if (!res.ok) {
-        return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`, dataType);
-      }
+      do {
+        const params = new URLSearchParams(baseParams);
+        if (nextToken) params.set("next_token", nextToken);
+        const url = `https://api.ouraring.com/${endpoint}?${params.toString()}`;
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${credential.apiKey}` },
+        });
 
-      const json = await res.json();
-      const rawData = json.data as any[];
+        if (res.status === 401 || res.status === 403) {
+          return this.error("AUTH_EXPIRED", "Invalid or expired access token", dataType);
+        }
+        if (res.status === 429) {
+          return this.error("RATE_LIMITED", "Rate limit exceeded", dataType);
+        }
+        if (!res.ok) {
+          return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`, dataType);
+        }
 
-      if (!Array.isArray(rawData)) {
-        return this.error("API_ERROR", "Unexpected response format", dataType);
-      }
+        const json = await res.json();
+        const pageData = json.data;
+        if (!Array.isArray(pageData)) {
+          return this.error("API_ERROR", "Unexpected response format", dataType);
+        }
+        rawData.push(...pageData);
+        nextToken = typeof json.next_token === "string" && json.next_token.length > 0 ? json.next_token : null;
+        page += 1;
+      } while (nextToken && page < MAX_PAGES);
 
+      const truncated = nextToken !== null;
       const schema = (SCHEMAS[dataType] ?? SCHEMAS.daily_sleep)!;
       const records = rawData.map((entry) => this.mapRecord(dataType, entry));
 
@@ -169,7 +214,7 @@ export class OuraConnector extends BaseConnector {
           fields: schema,
           records,
         },
-        metadata: { fetchedAt: Date.now(), recordCount: records.length, truncated: false },
+        metadata: { fetchedAt: Date.now(), recordCount: records.length, truncated },
       };
     } catch (e) {
       return this.error("NETWORK_ERROR", e instanceof Error ? e.message : "Network error", dataType);
@@ -238,6 +283,24 @@ export class OuraConnector extends BaseConnector {
           timestamp: entry.timestamp ?? "",
           bpm: entry.bpm ?? null,
           source: entry.source ?? "",
+        };
+      case "sleep":
+        return {
+          date: entry.day ?? "",
+          bedtimeStart: entry.bedtime_start ?? "",
+          bedtimeEnd: entry.bedtime_end ?? "",
+          sleepPhases: entry.sleep_phase_5_min ?? "",
+          totalSleep: secToHrs(entry.total_sleep_duration),
+          remSleep: secToHrs(entry.rem_sleep_duration),
+          deepSleep: secToHrs(entry.deep_sleep_duration),
+          lightSleep: secToHrs(entry.light_sleep_duration),
+          awakeTime: secToHrs(entry.awake_time),
+          efficiency: entry.efficiency ?? null,
+          latency: secToMin(entry.latency),
+          averageHR: entry.average_heart_rate ?? null,
+          lowestHR: entry.lowest_heart_rate ?? null,
+          averageHRV: entry.average_hrv ?? null,
+          respiratoryRate: entry.average_breath ?? null,
         };
       default:
         return { date: entry.day ?? "" };

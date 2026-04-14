@@ -301,6 +301,67 @@
   opacity: 0.9;
 }
 
+/* Urgency-based coloring for date chips. We tint bg + border + icon, and
+   mix the text color with the urgency hue so the signal reads on both light
+   and dark notes themes (text mix preserves theme contrast). */
+.prose-editor .date-chip[data-urgency="upcoming"] {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(34, 197, 94, 0.65);
+  color: color-mix(in srgb, currentColor 55%, #16a34a 45%);
+}
+.prose-editor .date-chip[data-urgency="upcoming"]:hover {
+  background: rgba(34, 197, 94, 0.38);
+  opacity: 1;
+}
+.prose-editor .date-chip[data-urgency="upcoming"] svg {
+  color: #16a34a;
+  opacity: 1;
+}
+
+.prose-editor .date-chip[data-urgency="soon"] {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(249, 115, 22, 0.65);
+  color: color-mix(in srgb, currentColor 55%, #ea580c 45%);
+}
+.prose-editor .date-chip[data-urgency="soon"]:hover {
+  background: rgba(249, 115, 22, 0.38);
+  opacity: 1;
+}
+.prose-editor .date-chip[data-urgency="soon"] svg {
+  color: #ea580c;
+  opacity: 1;
+}
+
+.prose-editor .date-chip[data-urgency="urgent"] {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: color-mix(in srgb, currentColor 55%, #dc2626 45%);
+}
+.prose-editor .date-chip[data-urgency="urgent"]:hover {
+  background: rgba(239, 68, 68, 0.38);
+  opacity: 1;
+}
+.prose-editor .date-chip[data-urgency="urgent"] svg {
+  color: #dc2626;
+  opacity: 1;
+}
+
+.prose-editor .date-chip[data-urgency="past"] {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: rgba(148, 163, 184, 0.5);
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  text-decoration: line-through;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+}
+.prose-editor .date-chip[data-urgency="past"]:hover {
+  background: rgba(148, 163, 184, 0.3);
+  opacity: 1;
+}
+.prose-editor .date-chip[data-urgency="past"] svg {
+  opacity: 0.55;
+}
+
 .prose-editor .smart-chip {
   cursor: pointer;
 }
