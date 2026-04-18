@@ -108,7 +108,7 @@ export class OuraConnector extends BaseConnector {
       },
       {
         key: "daysBack",
-        label: "Days of History",
+        label: "Days of History (fallback if dates not set)",
         type: "select",
         default: "30",
         options: [
@@ -117,6 +117,18 @@ export class OuraConnector extends BaseConnector {
           { label: "30 days", value: "30" },
           { label: "90 days", value: "90" },
         ],
+      },
+      {
+        key: "startDate",
+        label: "Start Date (overrides days of history)",
+        type: "date",
+        default: "",
+      },
+      {
+        key: "endDate",
+        label: "End Date (overrides days of history)",
+        type: "date",
+        default: "",
       },
     ],
     provides: ["oura-sleep", "oura-sleep-stages", "oura-activity", "oura-readiness", "oura-heartrate"],
@@ -131,6 +143,8 @@ export class OuraConnector extends BaseConnector {
   ): Promise<FetchResult> {
     const dataType = (options.dataType as string) ?? "daily_sleep";
     const daysBack = parseInt(options.daysBack as string, 10) || 30;
+    const rawStart = (options.startDate as string | undefined) ?? "";
+    const rawEnd = (options.endDate as string | undefined) ?? "";
 
     if (!credential.apiKey) {
       return this.error("AUTH_EXPIRED", "Oura Personal Access Token is required", dataType);
@@ -141,9 +155,25 @@ export class OuraConnector extends BaseConnector {
       return this.error("CONFIG_INVALID", `Unknown data type: ${dataType}`, dataType);
     }
 
-    const endDate = new Date();
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - daysBack);
+    // If explicit start/end are set (and resolve to valid dates — macros are
+    // pre-resolved by resolveConfigMacros before fetch is called), use them.
+    // Otherwise fall back to a trailing daysBack window ending today.
+    const parsedStart = rawStart ? new Date(rawStart) : null;
+    const parsedEnd = rawEnd ? new Date(rawEnd) : null;
+    const useExplicit =
+      parsedStart && !isNaN(parsedStart.getTime()) &&
+      parsedEnd && !isNaN(parsedEnd.getTime());
+
+    let startDate: Date;
+    let endDate: Date;
+    if (useExplicit) {
+      startDate = parsedStart!;
+      endDate = parsedEnd!;
+    } else {
+      endDate = new Date();
+      startDate = new Date();
+      startDate.setDate(startDate.getDate() - daysBack);
+    }
     const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
 
     // heartrate requires ISO 8601 datetimes (start_datetime/end_datetime);

@@ -84,9 +84,9 @@ export function VaultGate({ children }: VaultGateProps) {
           className="flex items-center gap-2 px-6 py-3 bg-accent-600 hover:bg-accent-500 disabled:opacity-50 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
         >
           {unlocking ? (
-            <Loader2 size={18} className="animate-spin" />
+            <Loader2 size={20} className="animate-spin" />
           ) : (
-            <Fingerprint size={18} />
+            <Fingerprint size={20} />
           )}
           {unlocking ? "Waiting for passkey..." : "Unlock with passkey"}
         </button>
@@ -98,7 +98,7 @@ export function VaultGate({ children }: VaultGateProps) {
           </div>
         )}
 
-        <p className="text-[10px] text-surface-600">
+        <p className="text-xs text-surface-600">
           Credentials are encrypted and require authentication each browser session
         </p>
       </div>

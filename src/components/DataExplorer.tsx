@@ -163,18 +163,18 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
                       {inst.displayName}
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] text-surface-500">{manifest?.displayName}</span>
+                      <span className="text-xs text-surface-500">{manifest?.displayName}</span>
                       {cd?.loading ? (
-                        <Loader2 size={10} className="text-surface-500 animate-spin" />
+                        <Loader2 size={12} className="text-surface-500 animate-spin" />
                       ) : hasError ? (
-                        <AlertCircle size={10} className="text-red-400" />
+                        <AlertCircle size={12} className="text-red-400" />
                       ) : hasData ? (
-                        <CheckCircle2 size={10} className="text-green-400" />
+                        <CheckCircle2 size={12} className="text-green-400" />
                       ) : (
-                        <Clock size={10} className="text-surface-600" />
+                        <Clock size={12} className="text-surface-600" />
                       )}
                       {hasData && (
-                        <span className="text-[10px] text-surface-600">
+                        <span className="text-xs text-surface-600">
                           {cd?.entry?.dataset.records.length} rows
                         </span>
                       )}
@@ -288,7 +288,7 @@ function ConnectorHeader({ data, onRefresh }: { data: ConnectorData; onRefresh: 
           {Object.entries(entry.dataset.fields).map(([key, desc]) => (
             <span
               key={key}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-800/80 text-[10px]"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-800/80 text-xs"
             >
               <span className="text-accent-400 font-mono">{key}</span>
               <span className="text-surface-600">{desc.type}</span>
@@ -309,7 +309,7 @@ function StatusChip({ color, label }: { color: "green" | "red" | "blue" | "gray"
     gray: "bg-surface-800/50 text-surface-400 border-surface-700/30",
   };
   return (
-    <span className={cn("text-[10px] px-2 py-0.5 rounded-full border", styles[color])}>
+    <span className={cn("text-xs px-2 py-0.5 rounded-full border", styles[color])}>
       {label}
     </span>
   );
@@ -323,7 +323,7 @@ function RawDataView({ entry }: { entry: StoredDataEntry | null }) {
   if (!entry || entry.dataset.records.length === 0) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-surface-500 text-sm gap-2">
-        <Database size={32} className="text-surface-700" />
+        <Database size={20} className="text-surface-700" />
         <p>No data fetched yet</p>
         <p className="text-xs text-surface-600">Click Refresh to fetch data from this source</p>
       </div>
@@ -336,7 +336,7 @@ function RawDataView({ entry }: { entry: StoredDataEntry | null }) {
         <button
           onClick={() => setViewMode("table")}
           className={cn(
-            "px-2.5 py-1 text-[11px] rounded-md transition-colors",
+            "px-2.5 py-1 text-xs rounded-md transition-colors",
             viewMode === "table" ? "bg-surface-800 text-surface-200" : "text-surface-500 hover:text-surface-300",
           )}
         >
@@ -345,7 +345,7 @@ function RawDataView({ entry }: { entry: StoredDataEntry | null }) {
         <button
           onClick={() => setViewMode("json")}
           className={cn(
-            "px-2.5 py-1 text-[11px] rounded-md transition-colors",
+            "px-2.5 py-1 text-xs rounded-md transition-colors",
             viewMode === "json" ? "bg-surface-800 text-surface-200" : "text-surface-500 hover:text-surface-300",
           )}
         >
@@ -355,7 +355,7 @@ function RawDataView({ entry }: { entry: StoredDataEntry | null }) {
 
       <div className="flex-1 overflow-auto">
         {viewMode === "json" ? (
-          <pre className="p-4 text-[11px] font-mono text-surface-300 whitespace-pre-wrap">
+          <pre className="p-4 text-xs font-mono text-surface-300 whitespace-pre-wrap">
             {JSON.stringify(entry.dataset, null, 2)}
           </pre>
         ) : (
@@ -372,7 +372,7 @@ function RawTable({ entry }: { entry: StoredDataEntry }) {
 
   return (
     <div className="overflow-auto">
-      <table className="w-full text-[11px] font-mono">
+      <table className="w-full text-xs font-mono">
         <thead className="sticky top-0 bg-surface-950/95 backdrop-blur-sm">
           <tr>
             <th className="text-left px-3 py-2 text-surface-500 font-medium border-b border-surface-800 w-8">#</th>
@@ -463,14 +463,14 @@ function WidgetPreview({
       {/* Field config sidebar */}
       {configurableFields.length > 0 && (
         <div className="w-[200px] border-l border-surface-800/30 p-3 overflow-auto">
-          <p className="text-[10px] uppercase tracking-wider text-surface-500 mb-2">Field Mapping</p>
+          <p className="text-xs uppercase tracking-wider text-surface-500 mb-2">Field Mapping</p>
           {configurableFields.map((cfg) => (
             <div key={cfg.key} className="mb-2">
-              <label className="text-[10px] text-surface-500 mb-0.5 block">{cfg.label}</label>
+              <label className="text-xs text-surface-500 mb-0.5 block">{cfg.label}</label>
               <select
                 value={fieldConfig[cfg.key] ?? cfg.default}
                 onChange={(e) => setFieldConfig((prev) => ({ ...prev, [cfg.key]: e.target.value }))}
-                className="w-full bg-surface-800 border border-surface-700 rounded-md px-2 py-1 text-[11px] text-surface-300"
+                className="w-full bg-surface-800 border border-surface-700 rounded-md px-2 py-1 text-xs text-surface-300"
               >
                 {cfg.options.map((f) => (
                   <option key={f} value={f}>{f}</option>

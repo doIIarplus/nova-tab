@@ -105,7 +105,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
             <>
               {/* Mode */}
               <div>
-                <label className="text-[11px] text-surface-500 mb-2 block">Mode</label>
+                <label className="text-xs text-surface-500 mb-2 block">Mode</label>
                 <div className="flex gap-2">
                   {MODE_OPTIONS.map((m) => {
                     const Icon = m.icon;
@@ -130,7 +130,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
 
               {/* Theme presets */}
               <div>
-                <label className="text-[11px] text-surface-500 mb-2 block">Color Theme</label>
+                <label className="text-xs text-surface-500 mb-2 block">Color Theme</label>
                 <div className="grid grid-cols-3 gap-2">
                   {APP_THEMES.map((theme) => (
                     <button
@@ -153,7 +153,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                           <div className="w-3 h-1.5 rounded-full" style={{ backgroundColor: theme.preview[2] }} />
                         </div>
                       </div>
-                      <p className="text-[10px] font-medium text-surface-300 truncate">{theme.name}</p>
+                      <p className="text-xs font-medium text-surface-300 truncate">{theme.name}</p>
                     </button>
                   ))}
                 </div>
@@ -165,7 +165,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
             <>
               {/* Font Family */}
               <div>
-                <label className="text-[11px] text-surface-500 mb-1 block">Font Family</label>
+                <label className="text-xs text-surface-500 mb-1 block">Font Family</label>
                 <select
                   value={fontFamily}
                   onChange={(e) => setFontFamily(e.target.value)}
@@ -180,7 +180,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                   className="mt-2 bg-surface-850 border border-surface-700/50 rounded-lg px-3 py-2.5"
                   style={{ fontFamily: fontFamily || undefined }}
                 >
-                  <p className="text-surface-500 text-[10px] mb-1">Preview</p>
+                  <p className="text-surface-500 text-xs mb-1">Preview</p>
                   <p className="text-surface-200 text-sm">
                     The quick brown fox jumps over the lazy dog.
                   </p>
@@ -193,7 +193,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
               {/* Text Scale */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-[11px] text-surface-500">Text Scale</label>
+                  <label className="text-xs text-surface-500">Text Scale</label>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-surface-400 tabular-nums w-10 text-right">
                       {Math.round(textScale * 100)}%
@@ -224,7 +224,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                       key={p.label}
                       onClick={() => setTextScale(p.value)}
                       className={cn(
-                        "px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer border",
+                        "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border",
                         textScale === p.value
                           ? "bg-accent-500/20 text-accent-400 border-accent-500/30"
                           : "bg-surface-850 text-surface-400 border-surface-700/50 hover:text-surface-300",
@@ -242,7 +242,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
             <>
               {/* Background Image */}
               <div>
-                <label className="text-[11px] text-surface-500 mb-1 block">Background Image URL</label>
+                <label className="text-xs text-surface-500 mb-1 block">Background Image URL</label>
                 <div className="flex gap-2">
                   <input
                     value={bgImage}
@@ -265,7 +265,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
               {bgImage && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] text-surface-500">Image Opacity</label>
+                    <label className="text-xs text-surface-500">Image Opacity</label>
                     <span className="text-xs text-surface-400 tabular-nums">
                       {Math.round(bgImageOpacity * 100)}%
                     </span>
@@ -300,9 +300,9 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
 
               {!bgImage && (
                 <div className="flex flex-col items-center justify-center py-8 text-surface-600">
-                  <Image size={32} className="mb-2 opacity-40" />
+                  <Image size={20} className="mb-2 opacity-40" />
                   <p className="text-xs">Paste an image URL above to set a background</p>
-                  <p className="text-[10px] text-surface-700 mt-1">Tip: Use Unsplash for free high-quality images</p>
+                  <p className="text-xs text-surface-700 mt-1">Tip: Use Unsplash for free high-quality images</p>
                 </div>
               )}
             </>
@@ -369,7 +369,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
   return (
     <div className="space-y-4">
       <div>
-        <label className="text-[11px] text-surface-500 mb-2 block">Credential Encryption</label>
+        <label className="text-xs text-surface-500 mb-2 block">Credential Encryption</label>
         <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
           <div className="flex items-start gap-3">
             {vaultEnabled ? (
@@ -417,7 +417,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
 
       {vaultEnabled && (
         <div>
-          <label className="text-[11px] text-surface-500 mb-2 block">Auto-Lock Timeout</label>
+          <label className="text-xs text-surface-500 mb-2 block">Auto-Lock Timeout</label>
           <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
             <div className="flex items-start gap-3">
               <Timer size={16} className="text-surface-400 mt-0.5 shrink-0" />
@@ -440,7 +440,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
         </div>
       )}
 
-      <p className="text-[10px] text-surface-600 leading-relaxed">
+      <p className="text-xs text-surface-600 leading-relaxed">
         Encryption protects credentials at rest in browser storage. The encryption key is derived from your passkey
         using the WebAuthn PRF extension and stored only in session memory.
         Requires a platform authenticator that supports PRF (most modern devices do).
@@ -448,7 +448,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
 
       {/* Storage Usage */}
       <div>
-        <label className="text-[11px] text-surface-500 mb-2 block">Storage Usage</label>
+        <label className="text-xs text-surface-500 mb-2 block">Storage Usage</label>
         {usage ? (
           <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4 space-y-3">
             <div className="flex items-baseline justify-between">
@@ -466,7 +466,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
                 style={{ width: `${Math.min(usage.percentUsed, 100)}%` }}
               />
             </div>
-            <p className="text-[10px] text-surface-600">
+            <p className="text-xs text-surface-600">
               {usage.percentUsed < 0.1 ? "<0.1" : usage.percentUsed.toFixed(1)}% of 512 MB soft limit
             </p>
 
@@ -474,7 +474,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
             {usage.breakdown.length > 0 && (
               <div className="pt-2 border-t border-surface-700/50 space-y-1">
                 {usage.breakdown.slice(0, 8).map((entry) => (
-                  <div key={entry.prefix} className="flex items-center justify-between text-[11px]">
+                  <div key={entry.prefix} className="flex items-center justify-between text-xs">
                     <span className="text-surface-400 font-mono">{entry.prefix}</span>
                     <span className="text-surface-500">
                       {entry.count} key{entry.count !== 1 ? "s" : ""} · {formatBreakdownBytes(entry.bytes)}

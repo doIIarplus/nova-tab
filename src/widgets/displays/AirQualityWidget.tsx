@@ -107,7 +107,7 @@ export function AirQualityWidget({ data }: WidgetRenderProps) {
       )}
 
       {location && (
-        <div className="text-[10px] text-surface-500">{location}</div>
+        <div className="text-xs text-surface-500">{location}</div>
       )}
     </div>
   );

@@ -67,7 +67,7 @@ export function TableQueryPreset({
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">Filter</span>
+        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Filter</span>
         <FilterStepEditor
           conditions={conditions}
           logic={logic}
@@ -78,7 +78,7 @@ export function TableQueryPreset({
 
       {showSort && (
         <div className="space-y-1.5">
-          <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">Sort</span>
+          <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Sort</span>
           <SortStepEditor
             sorts={sorts}
             fields={fields}
@@ -90,8 +90,8 @@ export function TableQueryPreset({
       {showLimit && (
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">Limit</span>
-            <label className="flex items-center gap-1 text-[10px] text-surface-500">
+            <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Limit</span>
+            <label className="flex items-center gap-1 text-xs text-surface-500">
               <input
                 type="checkbox"
                 checked={hasLimit}

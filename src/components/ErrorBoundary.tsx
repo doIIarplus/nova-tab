@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <p className="text-xs text-surface-400">
             {this.props.fallbackLabel ?? "Widget"} encountered an error
           </p>
-          <p className="text-[10px] text-surface-600 max-w-[200px] truncate">
+          <p className="text-xs text-surface-600 max-w-[200px] truncate">
             {this.state.error?.message}
           </p>
           <button

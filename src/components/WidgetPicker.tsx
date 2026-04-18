@@ -4,11 +4,13 @@ import {
   Hash, Table, List, BarChart3, LineChart, PieChart, Grid3x3,
   Calendar, AlignLeft, FileText, Sparkles, StickyNote, CreditCard, Gift, Landmark,
   Timer, Watch, CloudSun, Wind, TrendingUp, Activity, Moon, Heart, Plane, Search,
+  Flame, CalendarCheck, Trophy, ClipboardList, Scale,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import type { WidgetConfig } from "@/core/types/widget.js";
+import { ACTIVITY_RING_COLORS } from "@/widgets/displays/health-helpers.js";
 
 interface WidgetTemplate {
   id: string;
@@ -332,6 +334,107 @@ const templates: WidgetTemplate[] = [
       displayOptions: {},
     }),
   },
+  // ── Fitness ───────────────────────────────────────
+  {
+    id: "apple-health-ring", label: "Activity Rings", category: "Fitness", icon: <Flame size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "apple-health-ring",
+      title: "Activity",
+      layout: { x: 0, y: 0, w: 3, h: 5, minW: 2, minH: 4 },
+      displayOptions: {
+        moveMetric: "active_energy",
+        exerciseMetric: "apple_exercise_time",
+        standMetric: "apple_stand_hour",
+        moveGoal: 500,
+        exerciseGoal: 30,
+        standGoal: 12,
+        moveColor: ACTIVITY_RING_COLORS.move,
+        exerciseColor: ACTIVITY_RING_COLORS.exercise,
+        standColor: ACTIVITY_RING_COLORS.stand,
+      },
+    }),
+  },
+  {
+    id: "apple-health-sleep", label: "Sleep Composition", category: "Fitness", icon: <Moon size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "apple-health-sleep",
+      title: "Sleep",
+      layout: { x: 0, y: 0, w: 5, h: 4, minW: 3, minH: 3 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "apple-health-hr-zones", label: "HR Zones", category: "Fitness", icon: <Heart size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "apple-health-hr-zones",
+      title: "HR Zones",
+      layout: { x: 0, y: 0, w: 3, h: 5, minW: 2, minH: 4 },
+      displayOptions: { age: 30 },
+    }),
+  },
+  {
+    id: "apple-health-workout-inspector", label: "Workout Inspector", category: "Fitness", icon: <Activity size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "apple-health-workout-inspector",
+      title: "Workouts",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "health-summary", label: "Health Summary", category: "Fitness", icon: <Sparkles size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "health-summary",
+      title: "Health Summary",
+      layout: { x: 0, y: 0, w: 4, h: 6, minW: 3, minH: 4 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "apple-health-body-comp", label: "Body Composition", category: "Fitness", icon: <Scale size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "apple-health-body-comp",
+      title: "Body Composition",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: {
+        weightMetric: "weight_body_mass",
+        bodyFatMetric: "body_fat_percentage",
+        bmiMetric: "body_mass_index",
+        weightUnit: "lb",
+        chartDays: 90,
+        weightColor: "#3b82f6",
+        bodyFatColor: "#f59e0b",
+        bmiColor: "#8b5cf6",
+      },
+    }),
+  },
+  {
+    id: "workout-calendar-heatmap", label: "Workout Heatmap", category: "Fitness", icon: <CalendarCheck size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "workout-calendar-heatmap",
+      title: "Workout Streak",
+      layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
+      displayOptions: { weeks: 26, color: "#22c55e" },
+    }),
+  },
+  {
+    id: "hevy-set-log", label: "Hevy Set Log", category: "Fitness", icon: <ClipboardList size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-set-log",
+      title: "Set Log",
+      layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
+      displayOptions: {},
+    }),
+  },
+  {
+    id: "hevy-pr-tracker", label: "Hevy PR Tracker", category: "Fitness", icon: <Trophy size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-pr-tracker",
+      title: "PR Tracker",
+      layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
+      displayOptions: { topN: 10 },
+    }),
+  },
 ];
 
 const categories = [...new Set(templates.map((t) => t.category))];
@@ -367,7 +470,7 @@ export function WidgetPicker({ onAdd }: { onAdd?: () => void } = {}) {
           <div className="absolute bottom-0 right-full mr-2 bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-3 min-w-[260px] max-h-[400px] overflow-auto">
             {categories.map((cat) => (
               <div key={cat} className="mb-2 last:mb-0">
-                <p className="text-[10px] uppercase tracking-wider text-surface-500 mb-1 px-1">
+                <p className="text-xs uppercase tracking-wider text-surface-500 mb-1 px-1">
                   {cat}
                 </p>
                 <div className="flex flex-col gap-0.5">

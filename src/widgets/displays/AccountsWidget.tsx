@@ -245,8 +245,8 @@ export function AccountsWidget({ data, options, dimensions, onUpdateOption }: Wi
             />
           </div>
           <div className="flex justify-between mt-1">
-            <span className="text-[10px] text-surface-600 tabular-nums">{fmt(totals.creditUsed)} used</span>
-            <span className="text-[10px] text-surface-600 tabular-nums">{fmt(totals.creditLimit)} limit</span>
+            <span className="text-xs text-surface-600 tabular-nums">{fmt(totals.creditUsed)} used</span>
+            <span className="text-xs text-surface-600 tabular-nums">{fmt(totals.creditLimit)} limit</span>
           </div>
         </div>
       )}
@@ -289,7 +289,7 @@ function SummaryCell({
 }) {
   return (
     <div className="text-center">
-      <p className="text-[10px] text-surface-500 uppercase tracking-wider mb-0.5">{label}</p>
+      <p className="text-xs text-surface-500 uppercase tracking-wider mb-0.5">{label}</p>
       <p className={cn(
         "tabular-nums", color,
         bold ? "font-semibold" : "font-medium",
@@ -359,7 +359,7 @@ function CategorySection({
             }
           </>
         ) : (
-          <span className="text-[10px] text-surface-600 italic">Drop here</span>
+          <span className="text-xs text-surface-600 italic">Drop here</span>
         )}
       </button>
 
@@ -424,17 +424,17 @@ function AccountRow({
         <div className="flex items-center gap-1.5">
           <p className="text-sm text-surface-200 font-medium truncate">{account.name}</p>
           {account.mask && (
-            <span className="text-[10px] text-surface-600 font-mono shrink-0">••{account.mask}</span>
+            <span className="text-xs text-surface-600 font-mono shrink-0">••{account.mask}</span>
           )}
         </div>
         <div className="flex items-center gap-1.5 mt-0.5">
           {account.institution && (
-            <span className="text-[10px] text-surface-500 truncate">{account.institution}</span>
+            <span className="text-xs text-surface-500 truncate">{account.institution}</span>
           )}
           {account.subtype && (
             <>
-              <span className="text-[10px] text-surface-700">|</span>
-              <span className="text-[10px] text-surface-600 capitalize truncate">{account.subtype}</span>
+              <span className="text-xs text-surface-700">|</span>
+              <span className="text-xs text-surface-600 capitalize truncate">{account.subtype}</span>
             </>
           )}
         </div>
@@ -450,7 +450,7 @@ function AccountRow({
         </p>
 
         {account.category === "depository" && account.available != null && account.available !== account.balance && (
-          <p className="text-[10px] text-surface-500 tabular-nums">{fmt(account.available)} avail</p>
+          <p className="text-xs text-surface-500 tabular-nums">{fmt(account.available)} avail</p>
         )}
 
         {utilization != null && (
@@ -466,12 +466,12 @@ function AccountRow({
                 style={{ width: `${Math.min(utilization * 100, 100)}%` }}
               />
             </div>
-            <span className="text-[10px] text-surface-600 tabular-nums">{pct(utilization)}</span>
+            <span className="text-xs text-surface-600 tabular-nums">{pct(utilization)}</span>
           </div>
         )}
 
         {account.category === "loan" && account.limit != null && (
-          <p className="text-[10px] text-surface-500 tabular-nums">of {fmt(account.limit)}</p>
+          <p className="text-xs text-surface-500 tabular-nums">of {fmt(account.limit)}</p>
         )}
       </div>
     </div>

@@ -216,7 +216,7 @@ export const SlashCommandMenu = forwardRef<
             </div>
             <div className="min-w-0">
               <p className="text-sm font-medium truncate">{item.title}</p>
-              <p className="text-[10px] text-surface-600 truncate">
+              <p className="text-xs text-surface-600 truncate">
                 {item.description}
               </p>
             </div>

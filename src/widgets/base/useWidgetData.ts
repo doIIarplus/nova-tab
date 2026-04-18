@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState, useCallback } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { WidgetConfig } from "@/core/types/widget.js";
 import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
@@ -81,6 +81,7 @@ export function useWidgetData(config: WidgetConfig) {
 
   const pipelineError = pipelineErrorRef.current;
   const isLoading = queries.some((q) => q.isLoading);
+  const isFetching = queries.some((q) => q.isFetching);
   const isError = queries.some((q) => q.isError) || pipelineError !== null;
   const errors = [
     ...queries
@@ -92,6 +93,38 @@ export function useWidgetData(config: WidgetConfig) {
     ...(pipelineError ? [{ message: `Pipeline: ${pipelineError}` }] : []),
   ];
 
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const refetch = useCallback(() => {
+    const connectorIds = config.dataSources
+      .filter(
+        (s) =>
+          !s.connectorInstanceId.startsWith("manual-") &&
+          !s.connectorInstanceId.startsWith("derived-"),
+      )
+      .map((s) => s.connectorInstanceId);
+
+    if (connectorIds.length === 0 || typeof chrome === "undefined" || !chrome.runtime) {
+      queries.forEach((q) => q.refetch());
+      return;
+    }
+
+    setIsRefreshing(true);
+    Promise.all(
+      connectorIds.map(
+        (id) =>
+          new Promise<void>((resolve) => {
+            chrome.runtime.sendMessage(
+              { type: "REFRESH_CONNECTOR", instanceId: id },
+              () => resolve(),
+            );
+          }),
+      ),
+    )
+      .then(() => Promise.all(queries.map((q) => q.refetch())))
+      .finally(() => setIsRefreshing(false));
+  }, [config.dataSources, queries]);
+
   const dataStatus = isLoading
     ? ("loading" as const)
     : isError
@@ -101,9 +134,9 @@ export function useWidgetData(config: WidgetConfig) {
   return {
     data,
     dataStatus,
-    isLoading,
+    isLoading: isLoading || isRefreshing || isFetching,
     isError,
     errors,
-    refetch: () => queries.forEach((q) => q.refetch()),
+    refetch,
   };
 }

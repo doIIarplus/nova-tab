@@ -113,7 +113,7 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
             <button
               onClick={() => setDaysToShow(5)}
               className={cn(
-                "px-1.5 py-0.5 text-[9px] font-medium transition-colors",
+                "px-1.5 py-0.5 text-xs font-medium transition-colors",
                 daysToShow === 5 ? "bg-accent-500/30 text-accent-300" : "text-surface-500 hover:text-surface-300",
               )}
             >
@@ -122,7 +122,7 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
             <button
               onClick={() => setDaysToShow(7)}
               className={cn(
-                "px-1.5 py-0.5 text-[9px] font-medium transition-colors",
+                "px-1.5 py-0.5 text-xs font-medium transition-colors",
                 daysToShow === 7 ? "bg-accent-500/30 text-accent-300" : "text-surface-500 hover:text-surface-300",
               )}
             >
@@ -359,13 +359,13 @@ function EventBlock({
           <div className="bg-surface-900 border border-surface-700/60 rounded-lg px-3 py-2 shadow-xl max-w-[240px]">
             <p className="text-xs text-surface-100 font-medium leading-snug">{event.title}</p>
             {event.date && (
-              <p className="text-[10px] text-surface-400 mt-0.5">
+              <p className="text-xs text-surface-400 mt-0.5">
                 {format(event.date, "h:mm a")}
                 {event.endDate && ` – ${format(event.endDate, "h:mm a")}`}
               </p>
             )}
             {event.row.location && (
-              <p className="text-[10px] text-surface-500 mt-0.5 truncate">
+              <p className="text-xs text-surface-500 mt-0.5 truncate">
                 {stripHtml(String(event.row.location))}
               </p>
             )}
@@ -454,7 +454,7 @@ function EventDetailPanel({ event, onClose }: { event: CalEvent; onClose: () => 
               {title}
             </h3>
             {status && status !== "confirmed" && (
-              <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-yellow-500/15 text-yellow-400 border border-yellow-500/20">
+              <span className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full bg-yellow-500/15 text-yellow-400 border border-yellow-500/20">
                 {status}
               </span>
             )}
@@ -495,7 +495,7 @@ function EventDetailPanel({ event, onClose }: { event: CalEvent; onClose: () => 
             <div className="flex items-start gap-3">
               <User size={16} className="text-surface-500 mt-0.5 shrink-0" />
               <div>
-                <p className="text-[10px] text-surface-600 uppercase tracking-wider">Organizer</p>
+                <p className="text-xs text-surface-600 uppercase tracking-wider">Organizer</p>
                 <p className="text-sm text-surface-300">{organizer}</p>
               </div>
             </div>
@@ -506,7 +506,7 @@ function EventDetailPanel({ event, onClose }: { event: CalEvent; onClose: () => 
             <div className="flex items-start gap-3">
               <User size={16} className="text-surface-500 mt-0.5 shrink-0" />
               <div>
-                <p className="text-[10px] text-surface-600 uppercase tracking-wider">Attendees</p>
+                <p className="text-xs text-surface-600 uppercase tracking-wider">Attendees</p>
                 <p className="text-sm text-surface-400">{attendees}</p>
               </div>
             </div>
@@ -665,7 +665,7 @@ function CreateMenu() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] text-surface-500 uppercase tracking-wider">Start</label>
+                    <label className="text-xs text-surface-500 uppercase tracking-wider">Start</label>
                     <input
                       type={allDay ? "date" : "datetime-local"}
                       value={allDay ? startDate.split("T")[0] : startDate}
@@ -674,7 +674,7 @@ function CreateMenu() {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-surface-500 uppercase tracking-wider">End</label>
+                    <label className="text-xs text-surface-500 uppercase tracking-wider">End</label>
                     <input
                       type={allDay ? "date" : "datetime-local"}
                       value={allDay ? endDate.split("T")[0] : endDate}
@@ -695,7 +695,7 @@ function CreateMenu() {
 
             {mode === "task" && (
               <div>
-                <label className="text-[10px] text-surface-500 uppercase tracking-wider">Due date</label>
+                <label className="text-xs text-surface-500 uppercase tracking-wider">Due date</label>
                 <input
                   type="date"
                   value={startDate.split("T")[0]}
@@ -750,14 +750,14 @@ function CreateMenu() {
               onClick={() => { setMode("event"); setMenuOpen(false); }}
               className="flex items-center gap-2.5 px-4 py-2 text-sm text-surface-300 hover:bg-surface-800 hover:text-surface-100 transition-colors w-full text-left"
             >
-              <span className="text-surface-500"><CalendarPlus size={15} /></span>
+              <span className="text-surface-500"><CalendarPlus size={16} /></span>
               Event
             </button>
             <button
               onClick={() => { setMode("task"); setMenuOpen(false); }}
               className="flex items-center gap-2.5 px-4 py-2 text-sm text-surface-300 hover:bg-surface-800 hover:text-surface-100 transition-colors w-full text-left"
             >
-              <span className="text-surface-500"><ListChecks size={15} /></span>
+              <span className="text-surface-500"><ListChecks size={16} /></span>
               Task
             </button>
           </div>
@@ -771,7 +771,7 @@ function CreateMenu() {
           menuOpen && "rotate-45",
         )}
       >
-        <Plus size={18} />
+        <Plus size={20} />
       </button>
     </div>
   );
@@ -796,20 +796,20 @@ interface SizePreset {
 
 const sizes: Record<string, SizePreset> = {
   sm: {
-    dayLabel: "text-[10px]",
+    dayLabel: "text-xs",
     dayNumber: "text-xs",
-    hourLabel: "text-[9px]",
-    eventText: "text-[10px] leading-tight",
-    eventTimeSub: "text-[8px]",
+    hourLabel: "text-xs",
+    eventText: "text-xs leading-tight",
+    eventTimeSub: "text-xs",
     gutterW: 40,
     rowH: 40,
   },
   base: {
     dayLabel: "text-xs",
     dayNumber: "text-sm",
-    hourLabel: "text-[11px]",
+    hourLabel: "text-xs",
     eventText: "text-xs leading-snug",
-    eventTimeSub: "text-[10px]",
+    eventTimeSub: "text-xs",
     gutterW: 52,
     rowH: 56,
   },

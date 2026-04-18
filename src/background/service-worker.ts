@@ -1,6 +1,8 @@
 import { registerAllConnectors } from "@/connectors/index.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import { getCredential, storeCredential } from "@/core/auth/token-cache.js";
+import { refreshGoogleAccessTokenSilent } from "@/core/auth/oauth-manager.js";
+import { resolveConfigMacros } from "@/core/connector-config-resolver.js";
 import type { ConnectorInstanceConfig, StoredDataEntry, StoredCredential } from "@/core/types/connector.js";
 
 registerAllConnectors();
@@ -111,12 +113,34 @@ async function scheduleAllConnectors() {
   }
 }
 
+/**
+ * Refresh an expired Google OAuth token silently. Prefers the new
+ * launchWebAuthFlow + `prompt=none&login_hint=<email>` path, which respects
+ * the specific account the user picked for this connector instance. Falls
+ * back to `chrome.identity.getAuthToken` for legacy credentials that predate
+ * `accountEmail` — those are still profile-bound, but at least they keep
+ * working until the user reconnects.
+ */
 async function refreshGoogleToken(
   instanceId: string,
   scopes: string[],
+  existing: StoredCredential | null,
 ): Promise<StoredCredential | null> {
+  if (existing?.accountEmail) {
+    const refreshed = await refreshGoogleAccessTokenSilent(existing, scopes);
+    if (refreshed) {
+      await storeCredential(refreshed);
+      return refreshed;
+    }
+    console.warn(
+      `[Nova Tab] Silent refresh failed for ${instanceId} (${existing.accountEmail}) — user must reconnect`,
+    );
+    return null;
+  }
+
+  // Legacy path: no accountEmail on file, fall back to profile-bound token.
   try {
-    return new Promise((resolve) => {
+    return await new Promise<StoredCredential | null>((resolve) => {
       chrome.identity.getAuthToken({ interactive: false, scopes }, (result) => {
         if (chrome.runtime.lastError || !result) {
           resolve(null);
@@ -172,14 +196,15 @@ async function retryErroredInstances() {
   }
 }
 
-async function getPreviousErrors(instanceId: string): Promise<number> {
+async function getPreviousEntry(
+  instanceId: string,
+): Promise<StoredDataEntry | undefined> {
   try {
     const key = DATA_PREFIX + instanceId;
     const result = await chrome.storage.local.get(key);
-    const prev = result[key] as StoredDataEntry | undefined;
-    return prev?.consecutiveErrors ?? 0;
+    return result[key] as StoredDataEntry | undefined;
   } catch {
-    return 0;
+    return undefined;
   }
 }
 
@@ -196,7 +221,8 @@ async function executeFetch(instanceId: string, providedConfig?: ConnectorInstan
     return;
   }
 
-  const previousErrors = await getPreviousErrors(instanceId);
+  const previousEntry = await getPreviousEntry(instanceId);
+  const previousErrors = previousEntry?.consecutiveErrors ?? 0;
 
   // Circuit breaker: skip after 5 consecutive errors (will retry on next manual refresh)
   if (previousErrors >= 5) {
@@ -204,9 +230,17 @@ async function executeFetch(instanceId: string, providedConfig?: ConnectorInstan
     return;
   }
 
+  // Resolve date macros (e.g. {{today}}, {{now-7d}}) to ISO datetimes at
+  // fetch time so stored macro strings stay evergreen while connectors
+  // receive concrete values.
+  const resolvedOptions = resolveConfigMacros(
+    config.options,
+    connector.manifest.configSchema,
+  );
+
   try {
     let fetchResult = await connector.fetch(
-      config.options,
+      resolvedOptions,
       credential ?? { connectorInstanceId: instanceId, authKind: "none" },
     );
 
@@ -217,8 +251,10 @@ async function executeFetch(instanceId: string, providedConfig?: ConnectorInstan
       connector.manifest.auth.kind === "oauth2" &&
       connector.manifest.auth.provider === "google"
     ) {
-      // Revoke the old cached token so Chrome doesn't return it again
-      if (credential?.accessToken) {
+      // For legacy (profile-bound) credentials without accountEmail, clear
+      // the Chrome-identity token cache so getAuthToken doesn't hand us back
+      // the same stale token on the next call.
+      if (credential?.accessToken && !credential.accountEmail) {
         try {
           await new Promise<void>((resolve) => {
             chrome.identity.removeCachedAuthToken(
@@ -232,38 +268,64 @@ async function executeFetch(instanceId: string, providedConfig?: ConnectorInstan
       const newCredential = await refreshGoogleToken(
         instanceId,
         connector.manifest.auth.scopes,
+        credential,
       );
 
       if (newCredential) {
-        fetchResult = await connector.fetch(config.options, newCredential);
+        fetchResult = await connector.fetch(resolvedOptions, newCredential);
       }
     }
 
-    const entry: StoredDataEntry = {
-      connectorInstanceId: instanceId,
-      dataset: {
-        ...fetchResult.data,
-        connectorInstanceId: instanceId,
-      },
-      fetchedAt: Date.now(),
-      expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
-      status: fetchResult.success ? "fresh" : "error",
-      lastError: fetchResult.error,
-      consecutiveErrors: fetchResult.success ? 0 : previousErrors + 1,
-    };
+    // On failure, preserve the last successful dataset so widgets keep
+    // showing stale data instead of going blank for transient errors
+    // (network hiccup, rate limit, brief 401, etc). `fetchedAt` stays at
+    // the prior successful time since that's when the dataset is actually
+    // from — the error surfaces via `status`/`lastError` for the UI.
+    const hasPriorData =
+      previousEntry != null && previousEntry.dataset.records.length > 0;
+
+    const entry: StoredDataEntry = fetchResult.success
+      ? {
+          connectorInstanceId: instanceId,
+          dataset: {
+            ...fetchResult.data,
+            connectorInstanceId: instanceId,
+          },
+          fetchedAt: Date.now(),
+          expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
+          status: "fresh",
+          consecutiveErrors: 0,
+        }
+      : {
+          connectorInstanceId: instanceId,
+          dataset: hasPriorData
+            ? previousEntry!.dataset
+            : { ...fetchResult.data, connectorInstanceId: instanceId },
+          fetchedAt: hasPriorData ? previousEntry!.fetchedAt : Date.now(),
+          expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
+          status: "error",
+          lastError: fetchResult.error,
+          consecutiveErrors: previousErrors + 1,
+        };
 
     await chrome.storage.local.set({ [DATA_PREFIX + instanceId]: entry });
   } catch (e) {
+    // Same preservation logic for uncaught exceptions.
+    const hasPriorData =
+      previousEntry != null && previousEntry.dataset.records.length > 0;
+
     const entry: StoredDataEntry = {
       connectorInstanceId: instanceId,
-      dataset: {
-        schemaVersion: 1,
-        connectorTypeId: config.typeId,
-        connectorInstanceId: instanceId,
-        fields: {},
-        records: [],
-      },
-      fetchedAt: Date.now(),
+      dataset: hasPriorData
+        ? previousEntry!.dataset
+        : {
+            schemaVersion: 1,
+            connectorTypeId: config.typeId,
+            connectorInstanceId: instanceId,
+            fields: {},
+            records: [],
+          },
+      fetchedAt: hasPriorData ? previousEntry!.fetchedAt : Date.now(),
       expiresAt: Date.now() + (config.refreshIntervalMs || 600_000),
       status: "error",
       lastError: {

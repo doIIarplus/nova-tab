@@ -96,8 +96,16 @@ export interface ConnectorConfigField {
    * - `"select"` - Dropdown; requires {@link options}
    * - `"toggle"` - Boolean on/off switch
    * - `"url"` - URL input with validation
+   * - `"date"` - Date picker with macro support (stored as ISO `YYYY-MM-DD` or
+   *   a macro string like `{{today_start}}` / `{{now-7d}}` that is resolved at
+   *   fetch time via `resolveConfigMacros()`)
+   * - `"remote-select"` - Dropdown populated at edit time by calling
+   *   `DataConnector.loadFieldOptions(key, credential, currentDraft)`. Useful
+   *   for picking live resources (Drive folders, Notion databases, etc.) that
+   *   the user shouldn't have to enter by ID. Requires the connector to
+   *   implement {@link DataConnector.loadFieldOptions}.
    */
-  type: "text" | "number" | "select" | "toggle" | "url";
+  type: "text" | "number" | "select" | "toggle" | "url" | "date" | "remote-select";
 
   /** Default value pre-filled when the connector is first added. */
   default?: unknown;
@@ -107,6 +115,31 @@ export interface ConnectorConfigField {
 
   /** Options for `"select"` type fields. Each entry has a display label and stored value. */
   options?: { label: string; value: string }[];
+
+  /**
+   * For `"remote-select"` fields: keys of other config fields that this
+   * field's option list depends on. When any of those values change, the
+   * options are refetched (e.g. picking a folder invalidates a nested file
+   * picker). Ignored for static field types.
+   */
+  dependsOn?: string[];
+
+  /**
+   * Optional placeholder text shown when a `"remote-select"` field has not
+   * yet loaded its options (e.g. "Pick a folder first").
+   */
+  placeholder?: string;
+}
+
+/**
+ * A single option returned from {@link DataConnector.loadFieldOptions}.
+ * Mirrors the shape of static `select` options.
+ */
+export interface RemoteSelectOption {
+  label: string;
+  value: string;
+  /** Optional secondary text shown next to the label (e.g. file count, modified time). */
+  hint?: string;
 }
 
 /**
@@ -392,6 +425,15 @@ export interface StoredCredential {
 
   /** Unix timestamp (ms) when the access token expires. Used to trigger proactive refresh. */
   expiresAt?: number;
+
+  /**
+   * Email address of the OAuth account this credential belongs to. Used as a
+   * `login_hint` for silent token refresh (so Google/provider picks the same
+   * account without showing a picker) and displayed on the connector instance
+   * row so the user can tell which account is connected. Present when
+   * `authKind` is `"oauth2"` and the provider returns a userinfo endpoint.
+   */
+  accountEmail?: string;
 }
 
 /**
@@ -522,6 +564,27 @@ export interface DataConnector {
    *   failed and the user must re-authenticate.
    */
   refreshAuth?(credential: StoredCredential): Promise<StoredCredential | null>;
+
+  /**
+   * Optional method to dynamically load options for a `"remote-select"` config
+   * field. Called by the connector settings UI (ConnectorManager forms and the
+   * Query Workbench per-source popover) whenever the field mounts or any of
+   * its declared `dependsOn` values change.
+   *
+   * @param fieldKey - The `key` of the field to load options for.
+   * @param credential - The current credential for this connector instance.
+   *   May be `null` when the user has not yet completed auth in the add flow.
+   * @param currentDraft - The current draft options object, so fields that
+   *   depend on other fields (e.g. "which file" depends on "which folder")
+   *   can read the latest values.
+   * @returns A promise resolving to the list of options, or `null` if the
+   *   field key is unknown.
+   */
+  loadFieldOptions?(
+    fieldKey: string,
+    credential: StoredCredential | null,
+    currentDraft: Record<string, unknown>,
+  ): Promise<RemoteSelectOption[]>;
 }
 
 /**

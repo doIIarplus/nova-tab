@@ -45,27 +45,27 @@ export function SqlEditor({ sql, onChange, onRun, sources, sourceSchemas, valida
       {/* Editor */}
       <div className="flex-1 flex flex-col">
         <div className="flex items-center justify-between px-3 py-1.5 border-b border-surface-800/50">
-          <span className="text-[10px] uppercase tracking-wider text-surface-500">SQL</span>
+          <span className="text-xs uppercase tracking-wider text-surface-500">SQL</span>
           <div className="flex items-center gap-2">
-            <span className="text-[9px] text-surface-600">Ctrl+Enter to run</span>
+            <span className="text-xs text-surface-600">Ctrl+Enter to run</span>
             <button
               onClick={onRun}
-              className="flex items-center gap-1 px-2 py-0.5 text-[10px] bg-green-500/20 text-green-400 hover:bg-green-500/30 rounded-md transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2 py-0.5 text-xs bg-green-500/20 text-green-400 hover:bg-green-500/30 rounded-md transition-colors cursor-pointer"
             >
-              <Play size={10} />
+              <Play size={12} />
               Run
             </button>
           </div>
         </div>
         {validation && sql.trim() && (
-          <div className={`flex items-center gap-1.5 px-3 py-1 border-b text-[10px] ${
+          <div className={`flex items-center gap-1.5 px-3 py-1 border-b text-xs ${
             validation.valid
               ? "border-green-500/20 bg-green-500/5 text-green-400"
               : "border-red-500/20 bg-red-500/5 text-red-400"
           }`}>
             {validation.valid
-              ? <><CheckCircle2 size={10} /> Valid SQL</>
-              : <><AlertCircle size={10} /> {validation.error}</>
+              ? <><CheckCircle2 size={12} /> Valid SQL</>
+              : <><AlertCircle size={12} /> {validation.error}</>
             }
           </div>
         )}
@@ -84,15 +84,15 @@ export function SqlEditor({ sql, onChange, onRun, sources, sourceSchemas, valida
 
       {/* Schema sidebar */}
       <div className="w-[180px] border-l border-surface-800/50 overflow-auto p-2">
-        <p className="text-[9px] uppercase tracking-wider text-surface-500 px-1 mb-1.5">Tables</p>
+        <p className="text-xs uppercase tracking-wider text-surface-500 px-1 mb-1.5">Tables</p>
         {sources.length === 0 && (
-          <p className="text-[10px] text-surface-600 px-1">Select a dataset first</p>
+          <p className="text-xs text-surface-600 px-1">Select a dataset first</p>
         )}
         {sources.map((src) => {
           const schema = sourceSchemas.get(src.id);
           return (
             <div key={src.id} className="mb-2">
-              <p className="text-[11px] font-mono text-accent-400 px-1 mb-0.5">{src.alias}</p>
+              <p className="text-xs font-mono text-accent-400 px-1 mb-0.5">{src.alias}</p>
               {schema ? (
                 <div className="flex flex-col gap-0.5">
                   {Object.entries(schema).map(([key, desc]) => (
@@ -110,7 +110,7 @@ export function SqlEditor({ sql, onChange, onRun, sources, sourceSchemas, valida
                           ta.selectionStart = ta.selectionEnd = start + ref.length;
                         });
                       }}
-                      className="flex items-center gap-1 px-1.5 py-0.5 text-left text-[10px] rounded hover:bg-surface-800 transition-colors cursor-pointer"
+                      className="flex items-center gap-1 px-1.5 py-0.5 text-left text-xs rounded hover:bg-surface-800 transition-colors cursor-pointer"
                     >
                       <span className="text-surface-500 font-mono w-3 text-center shrink-0">
                         {typeIcon(desc.type)}
@@ -120,7 +120,7 @@ export function SqlEditor({ sql, onChange, onRun, sources, sourceSchemas, valida
                   ))}
                 </div>
               ) : (
-                <p className="text-[9px] text-surface-600 px-1">Loading schema...</p>
+                <p className="text-xs text-surface-600 px-1">Loading schema...</p>
               )}
             </div>
           );

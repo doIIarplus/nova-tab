@@ -132,7 +132,7 @@ function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{
   return (
     <div className="bg-surface-900/95 border border-surface-700/50 rounded-lg px-2.5 py-1.5 text-xs shadow-xl">
       <div className="text-surface-100 font-medium tabular-nums">${p.close.toFixed(2)}</div>
-      <div className="text-surface-500 text-[10px]">{p.date}</div>
+      <div className="text-surface-500 text-xs">{p.date}</div>
     </div>
   );
 }
@@ -221,7 +221,7 @@ function StockDetail({ data }: { data: StockData }) {
       </div>
 
       {/* Footer stats */}
-      <div className="flex items-center gap-3 text-[10px] text-surface-500 tabular-nums">
+      <div className="flex items-center gap-3 text-xs text-surface-500 tabular-nums">
         {high != null && <span>H: ${high.toFixed(2)}</span>}
         {low != null && <span>L: ${low.toFixed(2)}</span>}
         {vol != null && (
@@ -365,7 +365,7 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
                 key={sym}
                 onClick={() => setActiveSymbol(sym)}
                 className={cn(
-                  "px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer shrink-0",
+                  "px-2 py-0.5 rounded-md text-xs font-semibold uppercase tracking-wide transition-colors cursor-pointer shrink-0",
                   isActive
                     ? "bg-surface-700/60 text-surface-100"
                     : "text-surface-500 hover:text-surface-300",

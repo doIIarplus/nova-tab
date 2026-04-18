@@ -57,7 +57,7 @@ export function ColorPicker({ mode, activeColor, onSelect, onClose }: ColorPicke
     <>
       <div ref={anchorRef} className="absolute inset-0 pointer-events-none" />
       <PickerPortal anchorRef={anchorRef} innerRef={ref}>
-        <p className="text-[9px] uppercase tracking-wider text-surface-500 px-1 mb-2">
+        <p className="text-xs text-surface-500 px-1 mb-2">
           {mode === "text" ? "Text Color" : "Highlight"}
         </p>
         <div className="grid grid-cols-4 gap-1.5">
@@ -80,7 +80,7 @@ export function ColorPicker({ mode, activeColor, onSelect, onClose }: ColorPicke
               }}
             >
               {!c.value && (
-                <span className="text-[9px] text-surface-400">
+                <span className="text-xs text-surface-400">
                   {mode === "text" ? "Aa" : "x"}
                 </span>
               )}

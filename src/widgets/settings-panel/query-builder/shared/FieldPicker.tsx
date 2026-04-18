@@ -27,7 +27,7 @@ export function FieldPicker({ label, value, fields, filterTypes, optional, onCha
 
   return (
     <div>
-      <label className="text-[10px] text-surface-500 mb-0.5 block">{label}</label>
+      <label className="text-xs text-surface-500 mb-0.5 block">{label}</label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}

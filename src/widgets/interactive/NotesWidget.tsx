@@ -114,7 +114,7 @@ export function NotesWidget({ config }: { config: WidgetConfig }) {
         <div className="flex items-center justify-between pt-1 border-t border-surface-800/30">
           <div className="flex items-center gap-1 text-surface-600">
             <FileText size={12} />
-            <span className="text-[10px]">
+            <span className="text-xs">
               {wordCount > 0 ? `${wordCount} words` : "Empty"}
             </span>
           </div>

@@ -36,7 +36,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
       >
         <Clock size={12} />
         {activePreset.label}
-        <ChevronDown size={10} />
+        <ChevronDown size={12} />
       </button>
 
       {open && (
@@ -61,19 +61,19 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
             </div>
 
             <div className="border-t border-surface-800/50 pt-2 mt-1">
-              <p className="text-[9px] uppercase tracking-wider text-surface-500 px-1 mb-1.5">Custom Range</p>
+              <p className="text-xs uppercase tracking-wider text-surface-500 px-1 mb-1.5">Custom Range</p>
               <div className="flex flex-col gap-1.5">
                 <input
                   type="datetime-local"
                   value={value.customStart ?? ""}
                   onChange={(e) => onChange({ preset: "custom", customStart: e.target.value, customEnd: value.customEnd })}
-                  className="w-full bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+                  className="w-full bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
                 />
                 <input
                   type="datetime-local"
                   value={value.customEnd ?? ""}
                   onChange={(e) => onChange({ preset: "custom", customStart: value.customStart, customEnd: e.target.value })}
-                  className="w-full bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+                  className="w-full bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
                 />
                 <button
                   onClick={() => setOpen(false)}

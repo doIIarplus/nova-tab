@@ -70,7 +70,7 @@ export function HeatmapDisplay({ data, options }: WidgetRenderProps) {
         {/* Header row */}
         <div />
         {xLabels.map((x) => (
-          <div key={x} className="px-1 py-0.5 text-[9px] text-surface-500 text-center truncate font-mono">
+          <div key={x} className="px-1 py-0.5 text-xs text-surface-500 text-center truncate font-mono">
             {x}
           </div>
         ))}
@@ -78,7 +78,7 @@ export function HeatmapDisplay({ data, options }: WidgetRenderProps) {
         {/* Data rows */}
         {yLabels.map((y) => (
           <>
-            <div key={`label-${y}`} className="px-1 py-0.5 text-[9px] text-surface-500 text-right truncate font-mono flex items-center justify-end">
+            <div key={`label-${y}`} className="px-1 py-0.5 text-xs text-surface-500 text-right truncate font-mono flex items-center justify-end">
               {y}
             </div>
             {xLabels.map((x) => {
@@ -88,7 +88,7 @@ export function HeatmapDisplay({ data, options }: WidgetRenderProps) {
                   key={`${x}-${y}`}
                   className={cn(
                     "min-w-[32px] min-h-[24px] rounded-sm flex items-center justify-center",
-                    "text-[9px] font-mono text-surface-200 cursor-default",
+                    "text-xs font-mono text-surface-200 cursor-default",
                     "transition-opacity hover:opacity-80",
                   )}
                   style={{ backgroundColor: getColor(value) }}

@@ -44,7 +44,7 @@ export function WidgetDocsModal({ onClose, initialWidgetId }: Props) {
             if (items.length === 0) return null;
             return (
               <div key={cat}>
-                <div className="text-[10px] font-semibold text-surface-500 uppercase tracking-wider px-2 mb-1">
+                <div className="text-xs font-semibold text-surface-500 uppercase tracking-wider px-2 mb-1">
                   {cat}
                 </div>
                 {items.map((doc) => (
@@ -79,7 +79,7 @@ export function WidgetDocsModal({ onClose, initialWidgetId }: Props) {
             <WidgetDocDetail doc={selected} />
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-surface-500 gap-3">
-              <Database size={32} className="text-surface-600" />
+              <Database size={20} className="text-surface-600" />
               <div className="text-center">
                 <p className="text-sm font-medium text-surface-400">
                   Widget Data Schemas
@@ -122,7 +122,7 @@ function WidgetDocDetail({ doc }: { doc: WidgetDoc }) {
       <div className="flex items-start gap-3 bg-surface-850 rounded-lg p-3">
         <div
           className={cn(
-            "shrink-0 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider",
+            "shrink-0 px-2 py-0.5 rounded text-xs font-semibold uppercase tracking-wider",
             doc.dataShape === "dynamic" && "bg-accent-500/15 text-accent-400",
             doc.dataShape === "fixed" && "bg-amber-500/15 text-amber-400",
             doc.dataShape === "none" && "bg-surface-700 text-surface-400",
@@ -168,7 +168,7 @@ function WidgetDocDetail({ doc }: { doc: WidgetDoc }) {
                     </td>
                     <td className="px-3 py-2 text-surface-500">{f.type}</td>
                     <td className="px-3 py-2">
-                      <span className="text-[9px] font-semibold bg-red-500/15 text-red-400 px-1.5 py-0.5 rounded uppercase">
+                      <span className="text-xs font-semibold bg-red-500/15 text-red-400 px-1.5 py-0.5 rounded uppercase">
                         req
                       </span>
                     </td>
@@ -187,7 +187,7 @@ function WidgetDocDetail({ doc }: { doc: WidgetDoc }) {
                     </td>
                     <td className="px-3 py-2 text-surface-500">{f.type}</td>
                     <td className="px-3 py-2">
-                      <span className="text-[9px] font-medium text-surface-600 px-1.5 py-0.5">
+                      <span className="text-xs font-medium text-surface-600 px-1.5 py-0.5">
                         opt
                       </span>
                     </td>
@@ -229,7 +229,7 @@ function WidgetDocDetail({ doc }: { doc: WidgetDoc }) {
                     <td className="px-3 py-2 font-mono text-surface-200">
                       {o.name}
                     </td>
-                    <td className="px-3 py-2 text-surface-500 font-mono text-[10px]">
+                    <td className="px-3 py-2 text-surface-500 font-mono text-xs">
                       {o.type}
                     </td>
                     <td className="px-3 py-2 text-surface-500">

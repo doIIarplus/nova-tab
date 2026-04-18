@@ -113,3 +113,17 @@ Gmail, Google Calendar, Google Tasks (OAuth2), Claude AI, Notion (API key), Plai
 1. Create component in `src/widgets/displays/` (data-driven) or `src/widgets/interactive/` (stateful)
 2. Add to `staticWidgets` or `dataWidgets` map in `src/widgets/base/WidgetShell.tsx`
 3. Add template in `src/components/WidgetPicker.tsx`
+
+## Design System
+
+Before writing or reviewing UI, consult **`STYLE_GUIDE.md`** at the repo root — it defines the full design system: color tokens, type scale, spacing, icons, charts, widget patterns, accessibility, and the "never do this" list. Deviations must be justified.
+
+## Widget Design Rules
+
+**Legibility:** ALL widgets should be designed with legibility in mind. There should NEVER be any 'tiny' text that could even *potentially* be hard to read from a glance. Concretely:
+
+- Never use `text-[9px]`, `text-[10px]`, or `text-[11px]` — these are too small to scan.
+- Minimum body text is `text-xs` (12px); prefer `text-sm` (14px) for anything a user actually reads.
+- Labels, axis ticks, legends, and metadata should be at least `text-xs`.
+- Primary values (stat blocks, ring centers, PR numbers) should be `text-xl` or larger with `font-light` or `font-medium` and `tabular-nums`.
+- `uppercase tracking-wider` on tiny text makes it *worse* — use normal case at a readable size instead.

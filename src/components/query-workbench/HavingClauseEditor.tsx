@@ -12,7 +12,7 @@ interface HavingClauseEditorProps {
 export function HavingClauseEditor({ conditions, logic, aggregatedFields, onChange }: HavingClauseEditorProps) {
   if (Object.keys(aggregatedFields).length === 0) {
     return (
-      <p className="text-[10px] text-surface-600 italic">
+      <p className="text-xs text-surface-600 italic">
         Add aggregations in VISUALIZE to filter on them
       </p>
     );

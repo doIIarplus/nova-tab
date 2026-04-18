@@ -110,9 +110,9 @@ export function VisualQueryBuilder({ query, onChange, fields, aggregatedFields }
             type="number"
             value={query.limit}
             onChange={(e) => onChange({ ...query, limit: Math.max(1, parseInt(e.target.value) || 1000) })}
-            className="w-24 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            className="w-24 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
           />
-          <span className="text-[10px] text-surface-500">rows</span>
+          <span className="text-xs text-surface-500">rows</span>
         </div>
       </Section>
     </div>
@@ -137,9 +137,9 @@ function Section({
         className="w-full flex items-center gap-2 px-3 py-2 hover:bg-surface-800/30 transition-colors cursor-pointer"
       >
         {open ? <ChevronDown size={12} className="text-surface-500" /> : <ChevronRight size={12} className="text-surface-500" />}
-        <span className="text-[11px] font-medium text-surface-300 uppercase tracking-wider">{title}</span>
+        <span className="text-xs font-medium text-surface-300 uppercase tracking-wider">{title}</span>
         {count > 0 && (
-          <span className="text-[9px] bg-accent-500/20 text-accent-300 px-1.5 py-0.5 rounded-full">{count}</span>
+          <span className="text-xs bg-accent-500/20 text-accent-300 px-1.5 py-0.5 rounded-full">{count}</span>
         )}
       </button>
       {open && (
@@ -193,13 +193,13 @@ function SelectFieldsEditor({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between mb-1">
-        <span className="text-[10px] text-surface-500">
+        <span className="text-xs text-surface-500">
           {isAll ? "All columns" : `${selectedFields.length} of ${allKeys.length} columns`}
         </span>
         {!isAll && (
           <button
             onClick={() => onChange([])}
-            className="text-[10px] text-surface-500 hover:text-surface-300 transition-colors cursor-pointer"
+            className="text-xs text-surface-500 hover:text-surface-300 transition-colors cursor-pointer"
           >
             Select all
           </button>
@@ -214,20 +214,20 @@ function SelectFieldsEditor({
               key={field}
               onClick={() => toggle(field)}
               className={cn(
-                "flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono transition-colors cursor-pointer border",
+                "flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono transition-colors cursor-pointer border",
                 active
                   ? "bg-accent-500/20 text-accent-600 border-accent-500/40"
                   : "bg-surface-800/40 text-surface-300 border-surface-700/40 hover:text-surface-200",
               )}
             >
-              <span className="text-[9px] opacity-60">{typeIndicator(desc?.type ?? "string")}</span>
+              <span className="text-xs opacity-60">{typeIndicator(desc?.type ?? "string")}</span>
               {desc?.label ?? field}
             </button>
           );
         })}
       </div>
       {allKeys.length === 0 && (
-        <p className="text-[10px] text-surface-600 italic">Select a dataset to see available columns</p>
+        <p className="text-xs text-surface-600 italic">Select a dataset to see available columns</p>
       )}
     </div>
   );
@@ -256,7 +256,7 @@ function GroupByEditor({
               next[idx] = e.target.value;
               onChange(next);
             }}
-            className="flex-1 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            className="flex-1 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
           >
             <option value={field}>{fields[field]?.label ?? field}</option>
             {available.map((f) => (
@@ -277,7 +277,7 @@ function GroupByEditor({
           if (next) onChange([...groupFields, next]);
         }}
         disabled={available.length === 0}
-        className="flex items-center gap-1 text-[11px] text-accent-400 hover:text-accent-300 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+        className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
       >
         <Plus size={12} />
         Add field

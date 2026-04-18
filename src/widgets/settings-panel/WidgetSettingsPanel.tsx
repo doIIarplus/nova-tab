@@ -170,8 +170,8 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
                 const isManual = ds.connectorInstanceId.startsWith("manual-");
                 return (
                   <div key={i} className="flex items-center gap-2 bg-surface-800/50 rounded-lg px-3 py-2">
-                    {isDerived && <span className="text-[9px] bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded-full shrink-0">query</span>}
-                    {isManual && <span className="text-[9px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded-full shrink-0">table</span>}
+                    {isDerived && <span className="text-xs bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded-full shrink-0">query</span>}
+                    {isManual && <span className="text-xs bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded-full shrink-0">table</span>}
                     <span className="text-sm text-surface-300 flex-1 truncate">
                       {connectorName ?? derivedName ?? manualName ?? ds.connectorInstanceId}
                     </span>
@@ -430,7 +430,7 @@ function DisplaySettings({
           <Toggle label="Compact" checked={Boolean(options.compact)} onChange={(v) => onChange("compact", v)} />
           {fieldNames.length > 0 && (
             <Field label="Visible columns">
-              <p className="text-[10px] text-surface-600 mb-1">Leave unchecked to show all</p>
+              <p className="text-xs text-surface-600 mb-1">Leave unchecked to show all</p>
               <div className="space-y-1 max-h-[140px] overflow-auto">
                 {fieldNames.map((f) => {
                   const cols = (options.columns as string[] | undefined) ?? [];
@@ -766,8 +766,8 @@ function ClockDisplaySettings({ options, onChange }: { options: Record<string, u
 
       <div className="pt-2 border-t border-surface-800/50">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-surface-500">Extra timezones</span>
-          <button onClick={addTimezone} className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300">
+          <span className="text-xs text-surface-500">Extra timezones</span>
+          <button onClick={addTimezone} className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300">
             <Plus size={12} /> Add
           </button>
         </div>
@@ -840,12 +840,12 @@ function GreetingDisplaySettings({ options, onChange }: { options: Record<string
 
       <div className="pt-2 border-t border-surface-800/50">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-surface-500">Custom greetings</span>
-          <button onClick={addGreeting} className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300">
+          <span className="text-xs text-surface-500">Custom greetings</span>
+          <button onClick={addGreeting} className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300">
             <Plus size={12} /> Add
           </button>
         </div>
-        <p className="text-[10px] text-surface-600 mb-1.5">
+        <p className="text-xs text-surface-600 mb-1.5">
           These cycle alongside the time-of-day greeting.
         </p>
         {customGreetings.map((g, i) => (
@@ -945,7 +945,7 @@ function AccountsDisplaySettings({
           </p>
         ) : (
           <>
-            <p className="text-[10px] text-surface-600 mb-1.5">
+            <p className="text-xs text-surface-600 mb-1.5">
               Leave all unchecked to show every account.
             </p>
             <div className="space-y-1 max-h-[200px] overflow-auto">
@@ -960,7 +960,7 @@ function AccountsDisplaySettings({
                   <span className="text-xs text-surface-300 flex-1 truncate">
                     {acc.name}
                   </span>
-                  <span className="text-[10px] text-surface-500 truncate">
+                  <span className="text-xs text-surface-500 truncate">
                     {acc.institution}
                   </span>
                 </label>
@@ -1039,7 +1039,7 @@ function CreditCardDisplaySettings({
           </p>
         ) : (
           <>
-            <p className="text-[10px] text-surface-600 mb-1.5">
+            <p className="text-xs text-surface-600 mb-1.5">
               Leave all unchecked to show every account.
             </p>
             <div className="space-y-1 max-h-[200px] overflow-auto">
@@ -1054,7 +1054,7 @@ function CreditCardDisplaySettings({
                   <span className="text-xs text-surface-300 flex-1 truncate">
                     {acc.name}
                   </span>
-                  <span className="text-[10px] text-surface-500 truncate">
+                  <span className="text-xs text-surface-500 truncate">
                     {acc.institution}
                   </span>
                 </label>
@@ -1129,7 +1129,7 @@ function CardBenefitsDisplaySettings({
   return (
     <>
       <Field label="Your credit cards">
-        <p className="text-[10px] text-surface-600 mb-1.5">
+        <p className="text-xs text-surface-600 mb-1.5">
           Select the cards you have to track their benefits.
         </p>
         <div className="space-y-1">
@@ -1146,7 +1146,7 @@ function CardBenefitsDisplaySettings({
           ))}
         </div>
       </Field>
-      <p className="text-[10px] text-surface-600 mt-2">
+      <p className="text-xs text-surface-600 mt-2">
         Click benefits in the widget to mark them as used. They auto-reset each period.
       </p>
     </>
@@ -1207,7 +1207,7 @@ function NotesDisplaySettings({
     <div className="space-y-4">
       {/* Theme Presets */}
       <div>
-        <label className="text-[11px] text-surface-500 mb-2 block">Theme</label>
+        <label className="text-xs text-surface-500 mb-2 block">Theme</label>
         <div className="grid grid-cols-3 gap-2">
           {NOTES_THEMES.map((theme) => (
             <button
@@ -1241,7 +1241,7 @@ function NotesDisplaySettings({
                   style={{ backgroundColor: theme.preview.fg, opacity: 0.35 }}
                 />
               </div>
-              <p className="text-[10px] font-medium text-surface-300 truncate">{theme.name}</p>
+              <p className="text-xs font-medium text-surface-300 truncate">{theme.name}</p>
             </button>
           ))}
         </div>
@@ -1254,7 +1254,7 @@ function NotesDisplaySettings({
 
       {/* Typography */}
       <div className="space-y-2">
-        <label className="text-[11px] text-surface-500 block">Typography</label>
+        <label className="text-xs text-surface-500 block">Typography</label>
         <Field label="Font Family">
           <select
             value={String(options.fontFamily ?? "")}
@@ -1289,13 +1289,13 @@ function NotesDisplaySettings({
             onChange={(e) => onChange("lineHeight", Number(e.target.value))}
             className="w-full"
           />
-          <span className="text-[10px] text-surface-600">{options.lineHeight != null ? Number(options.lineHeight).toFixed(2) : `${resolved.lineHeight} (default)`}</span>
+          <span className="text-xs text-surface-600">{options.lineHeight != null ? Number(options.lineHeight).toFixed(2) : `${resolved.lineHeight} (default)`}</span>
         </Field>
       </div>
 
       {/* Background Image */}
       <div className="space-y-2">
-        <label className="text-[11px] text-surface-500 block">Background Image</label>
+        <label className="text-xs text-surface-500 block">Background Image</label>
         <Field label="Image URL">
           <input
             value={String(options.bgImage ?? "")}
@@ -1315,7 +1315,7 @@ function NotesDisplaySettings({
               onChange={(e) => onChange("bgImageOpacity", Number(e.target.value))}
               className="w-full"
             />
-            <span className="text-[10px] text-surface-600">{((options.bgImageOpacity != null ? Number(options.bgImageOpacity) : 0.15) * 100).toFixed(0)}%</span>
+            <span className="text-xs text-surface-600">{((options.bgImageOpacity != null ? Number(options.bgImageOpacity) : 0.15) * 100).toFixed(0)}%</span>
           </Field>
         )}
       </div>
@@ -1324,11 +1324,11 @@ function NotesDisplaySettings({
       <div>
         <button
           onClick={() => setShowAdvanced(!showAdvanced)}
-          className="text-[11px] text-surface-500 hover:text-surface-300 transition-colors cursor-pointer flex items-center gap-1"
+          className="text-xs text-surface-500 hover:text-surface-300 transition-colors cursor-pointer flex items-center gap-1"
         >
           <span className={cn("transition-transform", showAdvanced && "rotate-90")}>&#9654;</span>
           Color overrides
-          {hasOverrides && <span className="text-accent-400 text-[9px]">(custom)</span>}
+          {hasOverrides && <span className="text-accent-400 text-xs">(custom)</span>}
         </button>
 
         {showAdvanced && (
@@ -1336,7 +1336,7 @@ function NotesDisplaySettings({
             {hasOverrides && (
               <button
                 onClick={clearOverrides}
-                className="text-[10px] text-red-400 hover:text-red-300 cursor-pointer transition-colors"
+                className="text-xs text-red-400 hover:text-red-300 cursor-pointer transition-colors"
               >
                 Reset all to theme defaults
               </button>
@@ -1368,7 +1368,7 @@ function ColorField({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <label className="text-[10px] text-surface-500 w-20 shrink-0">{label}</label>
+      <label className="text-xs text-surface-500 w-20 shrink-0">{label}</label>
       <input
         type="color"
         value={value ?? fallback}
@@ -1382,7 +1382,7 @@ function ColorField({
         className="input flex-1 text-xs"
       />
       {value && (
-        <button onClick={() => onChange(undefined)} className="text-surface-600 hover:text-surface-300 text-[10px] cursor-pointer">
+        <button onClick={() => onChange(undefined)} className="text-surface-600 hover:text-surface-300 text-xs cursor-pointer">
           Reset
         </button>
       )}
@@ -1395,7 +1395,7 @@ function ColorField({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="text-[11px] text-surface-500 mb-1 block">{label}</label>
+      <label className="text-xs text-surface-500 mb-1 block">{label}</label>
       {children}
     </div>
   );
@@ -1404,7 +1404,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex items-center justify-between py-1">
-      <span className="text-[11px] text-surface-500">{label}</span>
+      <span className="text-xs text-surface-500">{label}</span>
       <div
         onClick={() => onChange(!checked)}
         className={cn(
@@ -1482,10 +1482,10 @@ function ChartTargetsEditor({
   return (
     <div className="border-t border-surface-800 pt-3 mt-2">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-[11px] text-surface-500">Target Lines</span>
+        <span className="text-xs text-surface-500">Target Lines</span>
         <button
           onClick={addTarget}
-          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer"
+          className="text-xs text-accent-400 hover:text-accent-300 cursor-pointer"
         >
           + Add target
         </button>
@@ -1521,7 +1521,7 @@ function ChartTargetsEditor({
           </div>
         ))}
         {targets.length === 0 && (
-          <p className="text-[10px] text-surface-600">
+          <p className="text-xs text-surface-600">
             Add horizontal reference lines to compare against goals or thresholds.
           </p>
         )}
@@ -1605,7 +1605,7 @@ function BarChartConfig({
         ))}
         <button
           onClick={addYField}
-          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
+          className="text-xs text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
         >
           + Add series
         </button>
@@ -1699,7 +1699,7 @@ function LineChartConfig({
         ))}
         <button
           onClick={addYField}
-          className="text-[10px] text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
+          className="text-xs text-accent-400 hover:text-accent-300 cursor-pointer mt-1"
         >
           + Add series
         </button>
@@ -1778,10 +1778,10 @@ function QuickLinksDisplaySettings({
 
       <div className="border-t border-surface-800 pt-3 mt-2">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-surface-500">Links</span>
+          <span className="text-xs text-surface-500">Links</span>
           <button
             onClick={addLink}
-            className="flex items-center gap-1 text-[11px] text-accent-400 hover:text-accent-300 cursor-pointer"
+            className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300 cursor-pointer"
           >
             <Plus size={12} /> Add Link
           </button>
@@ -1888,7 +1888,7 @@ function HelpTabContent({ displayTypeId }: { displayTypeId: string }) {
         <div className="flex items-center gap-2 mb-1">
           <span
             className={cn(
-              "px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider",
+              "px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider",
               doc.dataShape === "dynamic" && "bg-accent-500/15 text-accent-400",
               doc.dataShape === "fixed" && "bg-amber-500/15 text-amber-400",
               doc.dataShape === "none" && "bg-surface-700 text-surface-400",
@@ -1897,7 +1897,7 @@ function HelpTabContent({ displayTypeId }: { displayTypeId: string }) {
             {doc.dataShape === "dynamic" ? "Dynamic" : doc.dataShape === "fixed" ? "Fixed" : "Self-Managed"}
           </span>
         </div>
-        <p className="text-[11px] text-surface-400 leading-relaxed">
+        <p className="text-xs text-surface-400 leading-relaxed">
           {doc.dataShapeNote}
         </p>
       </div>
@@ -1905,26 +1905,26 @@ function HelpTabContent({ displayTypeId }: { displayTypeId: string }) {
       {/* Fields */}
       {doc.fields.length > 0 && (
         <div>
-          <h4 className="text-[10px] font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
+          <h4 className="text-xs font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
             Expected Fields
           </h4>
           <div className="space-y-1">
             {required.map((f) => (
-              <div key={f.name} className="flex items-start gap-2 text-[11px]">
+              <div key={f.name} className="flex items-start gap-2 text-xs">
                 <code className="bg-surface-800 px-1.5 py-0.5 rounded text-surface-200 font-mono shrink-0">
                   {f.name}
                 </code>
-                <span className="text-red-400 text-[9px] font-semibold shrink-0 mt-0.5">REQ</span>
+                <span className="text-red-400 text-xs font-semibold shrink-0 mt-0.5">REQ</span>
                 <span className="text-surface-500">{f.type}</span>
                 <span className="text-surface-400 ml-auto text-right">{f.description}</span>
               </div>
             ))}
             {optional.map((f) => (
-              <div key={f.name} className="flex items-start gap-2 text-[11px]">
+              <div key={f.name} className="flex items-start gap-2 text-xs">
                 <code className="bg-surface-800 px-1.5 py-0.5 rounded text-surface-300 font-mono shrink-0">
                   {f.name}
                 </code>
-                <span className="text-surface-600 text-[9px] shrink-0 mt-0.5">opt</span>
+                <span className="text-surface-600 text-xs shrink-0 mt-0.5">opt</span>
                 <span className="text-surface-500">{f.type}</span>
                 <span className="text-surface-400 ml-auto text-right">{f.description}</span>
               </div>
@@ -1936,14 +1936,14 @@ function HelpTabContent({ displayTypeId }: { displayTypeId: string }) {
       {/* Notes */}
       {doc.notes && doc.notes.length > 0 && (
         <div>
-          <h4 className="text-[10px] font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
+          <h4 className="text-xs font-semibold text-surface-400 uppercase tracking-wider mb-1.5">
             Notes
           </h4>
           <ul className="space-y-1">
             {doc.notes.map((note, i) => (
               <li
                 key={i}
-                className="text-[11px] text-surface-400 leading-relaxed pl-2 border-l-2 border-surface-700"
+                className="text-xs text-surface-400 leading-relaxed pl-2 border-l-2 border-surface-700"
               >
                 {note}
               </li>
@@ -1973,7 +1973,7 @@ function StockDisplaySettings({
           placeholder="AAPL, GOOGL, MSFT"
           className="input"
         />
-        <p className="text-[10px] text-surface-500 mt-1">
+        <p className="text-xs text-surface-500 mt-1">
           Comma-separated tickers for self-fetch mode. Leave empty to use pipeline data from any connected source.
         </p>
       </Field>

@@ -607,7 +607,7 @@ export function PageLockSetupModal({
         {step === "done" && (
           <div className="flex flex-col items-center gap-4 py-4">
             <div className="w-14 h-14 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center">
-              <Lock size={24} className="text-green-400" />
+              <Lock size={20} className="text-green-400" />
             </div>
             <div className="text-center">
               <p className="text-sm text-surface-200 font-medium">Page locked</p>

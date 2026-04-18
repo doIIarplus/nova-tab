@@ -32,16 +32,16 @@ export function ExportMenu({ data }: { data: DataTable | null }) {
     <div className="flex items-center gap-1">
       <button
         onClick={exportCSV}
-        className="flex items-center gap-1 px-2 py-1 text-[10px] text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+        className="flex items-center gap-1 px-2 py-1 text-xs text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
       >
-        <Download size={10} />
+        <Download size={12} />
         CSV
       </button>
       <button
         onClick={exportJSON}
-        className="flex items-center gap-1 px-2 py-1 text-[10px] text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+        className="flex items-center gap-1 px-2 py-1 text-xs text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
       >
-        <Download size={10} />
+        <Download size={12} />
         JSON
       </button>
     </div>

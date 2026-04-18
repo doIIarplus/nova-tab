@@ -1,0 +1,477 @@
+import { useMemo, useState } from "react";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+} from "recharts";
+import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { rollingMean, DeltaChip, formatDateLabel } from "./health-helpers.js";
+import { cn } from "@/lib/cn.js";
+
+/**
+ * Body composition tracker — weight, body fat %, and BMI over time.
+ * Consumes the unified Apple Health table and filters to the three
+ * body-composition metrics. Shows latest values with rolling-average
+ * deltas and a multi-axis trend chart.
+ *
+ * Display options:
+ * - `weightMetric`   (string)  — metric name for weight.        Default: "weight_body_mass"
+ * - `bodyFatMetric`   (string)  — metric name for body fat %.    Default: "body_fat_percentage"
+ * - `bmiMetric`       (string)  — metric name for BMI.           Default: "body_mass_index"
+ * - `weightUnit`      (string)  — "lb" or "kg".                  Default: "lb"
+ * - `weightGoal`      (number)  — optional goal weight for reference line
+ * - `bodyFatGoal`     (number)  — optional goal body fat % for reference line
+ * - `bmiGoal`         (number)  — optional goal BMI for reference line
+ * - `chartDays`       (number)  — number of days shown in chart. Default: 90
+ * - `weightColor`     (string)  — hex color for weight line.     Default: "#3b82f6"
+ * - `bodyFatColor`    (string)  — hex color for body fat line.   Default: "#f59e0b"
+ * - `bmiColor`        (string)  — hex color for BMI line.        Default: "#8b5cf6"
+ */
+
+interface DayEntry {
+  date: string;
+  weight: number | null;
+  bodyFat: number | null;
+  bmi: number | null;
+}
+
+type Metric = "weight" | "bodyFat" | "bmi";
+
+const METRIC_LABELS: Record<Metric, string> = {
+  weight: "Weight",
+  bodyFat: "Body Fat",
+  bmi: "BMI",
+};
+
+export function AppleHealthBodyComp({
+  data,
+  options,
+  dimensions,
+}: WidgetRenderProps) {
+  const weightMetric = (options.weightMetric as string) || "weight_body_mass";
+  const bodyFatMetric =
+    (options.bodyFatMetric as string) || "body_fat_percentage";
+  const bmiMetric = (options.bmiMetric as string) || "body_mass_index";
+  const weightUnit = (options.weightUnit as string) || "lb";
+  const weightGoal = options.weightGoal != null ? Number(options.weightGoal) : null;
+  const bodyFatGoal = options.bodyFatGoal != null ? Number(options.bodyFatGoal) : null;
+  const bmiGoal = options.bmiGoal != null ? Number(options.bmiGoal) : null;
+  const chartDays = Number(options.chartDays ?? 90) || 90;
+  const weightColor = (options.weightColor as string) || "#3b82f6";
+  const bodyFatColor = (options.bodyFatColor as string) || "#f59e0b";
+  const bmiColor = (options.bmiColor as string) || "#8b5cf6";
+
+  // ── Aggregate rows into per-day entries ──────────────────────
+  const days = useMemo<DayEntry[]>(() => {
+    if (!data || data.rows.length === 0) return [];
+    const byDay = new Map<string, DayEntry>();
+
+    for (const row of data.rows) {
+      if (row.kind !== undefined && row.kind !== "metric") continue;
+      const rawDate = row.date;
+      if (typeof rawDate !== "string" || !rawDate) continue;
+      const day = rawDate.slice(0, 10);
+      const rawVal = row.qty;
+      const val = typeof rawVal === "number" ? rawVal : Number(rawVal);
+      if (isNaN(val)) continue;
+
+      let entry = byDay.get(day);
+      if (!entry) {
+        entry = { date: day, weight: null, bodyFat: null, bmi: null };
+        byDay.set(day, entry);
+      }
+      const name = row.name;
+      if (name === weightMetric) entry.weight = val;
+      else if (name === bodyFatMetric) entry.bodyFat = val;
+      else if (name === bmiMetric) entry.bmi = val;
+    }
+
+    // Only keep days that have at least one body-comp measurement
+    return [...byDay.values()]
+      .filter((d) => d.weight != null || d.bodyFat != null || d.bmi != null)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [data, weightMetric, bodyFatMetric, bmiMetric]);
+
+  // ── Active metric tab ────────────────────────────────────────
+  const [activeMetric, setActiveMetric] = useState<Metric>("weight");
+
+  // ── Determine which metrics actually have data ───────────────
+  const hasWeight = days.some((d) => d.weight != null);
+  const hasBodyFat = days.some((d) => d.bodyFat != null);
+  const hasBmi = days.some((d) => d.bmi != null);
+  const availableMetrics = useMemo(() => {
+    const m: Metric[] = [];
+    if (hasWeight) m.push("weight");
+    if (hasBodyFat) m.push("bodyFat");
+    if (hasBmi) m.push("bmi");
+    return m;
+  }, [hasWeight, hasBodyFat, hasBmi]);
+
+  // ── Chart data — last N days ─────────────────────────────────
+  const chartData = useMemo(() => {
+    if (days.length === 0) return [];
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - chartDays);
+    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    return days
+      .filter((d) => d.date >= cutoffStr)
+      .map((d) => ({
+        date: d.date,
+        label: formatChartDate(d.date),
+        weight: d.weight,
+        bodyFat: d.bodyFat,
+        bmi: d.bmi,
+      }));
+  }, [days, chartDays]);
+
+  // ── Empty state ──────────────────────────────────────────────
+  if (!data || days.length === 0) {
+    return (
+      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
+        No body composition data — bind Apple Health
+        (weight_body_mass / body_fat_percentage / body_mass_index)
+      </div>
+    );
+  }
+
+  // ── Latest values + deltas ───────────────────────────────────
+  const latest = days[days.length - 1]!;
+
+  const weightBaseline = rollingMean(
+    days.map((d) => ({ date: d.date, value: d.weight })),
+    latest.date,
+    7,
+  );
+  const bodyFatBaseline = rollingMean(
+    days.map((d) => ({ date: d.date, value: d.bodyFat })),
+    latest.date,
+    7,
+  );
+  const bmiBaseline = rollingMean(
+    days.map((d) => ({ date: d.date, value: d.bmi })),
+    latest.date,
+    7,
+  );
+
+  // Weight ~7 days ago: most recent reading in the 5–10 day window before latest
+  const weightWeekAgo = findWeightNDaysAgo(days, latest.date, 7, 5, 10);
+  const weightWeekChange =
+    latest.weight != null && weightWeekAgo != null
+      ? latest.weight - weightWeekAgo
+      : null;
+
+  // ── Config per active metric ─────────────────────────────────
+  const metricConfig: Record<
+    Metric,
+    {
+      color: string;
+      value: number | null;
+      baseline: number | null;
+      unit: string;
+      decimals: number;
+      goal: number | null;
+      higherIsBetter: boolean;
+    }
+  > = {
+    weight: {
+      color: weightColor,
+      value: latest.weight,
+      baseline: weightBaseline,
+      unit: weightUnit,
+      decimals: 1,
+      goal: weightGoal,
+      higherIsBetter: false,
+    },
+    bodyFat: {
+      color: bodyFatColor,
+      value: latest.bodyFat,
+      baseline: bodyFatBaseline,
+      unit: "%",
+      decimals: 1,
+      goal: bodyFatGoal,
+      higherIsBetter: false,
+    },
+    bmi: {
+      color: bmiColor,
+      value: latest.bmi,
+      baseline: bmiBaseline,
+      unit: "",
+      decimals: 1,
+      goal: bmiGoal,
+      higherIsBetter: false,
+    },
+  };
+
+  const active = metricConfig[activeMetric];
+  const compact = dimensions.width < 320;
+
+  // ── All-time stats ───────────────────────────────────────────
+  const allTimeValues = days
+    .map((d) => d[activeMetric])
+    .filter((v): v is number => v != null);
+  const allTimeHigh = allTimeValues.length > 0 ? Math.max(...allTimeValues) : null;
+  const allTimeLow = allTimeValues.length > 0 ? Math.min(...allTimeValues) : null;
+  const totalChange =
+    allTimeValues.length >= 2
+      ? allTimeValues[allTimeValues.length - 1]! - allTimeValues[0]!
+      : null;
+
+  return (
+    <div className="h-full flex flex-col gap-2 overflow-hidden">
+      {/* ── Metric tabs ──────────────────────────────────────── */}
+      {availableMetrics.length > 1 && (
+        <div className="flex gap-1 flex-shrink-0">
+          {availableMetrics.map((m) => {
+            const cfg = metricConfig[m];
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setActiveMetric(m)}
+                className={cn(
+                  "flex-1 px-2 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer",
+                  activeMetric === m
+                    ? "bg-surface-700/80 text-surface-100"
+                    : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40",
+                )}
+              >
+                <span
+                  className="inline-block w-2 h-2 rounded-full mr-1.5"
+                  style={{ backgroundColor: cfg.color }}
+                />
+                {METRIC_LABELS[m]}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Hero stat ────────────────────────────────────────── */}
+      <div className="flex items-baseline gap-3 flex-shrink-0 px-1">
+        <div className="flex items-baseline gap-1.5">
+          <span
+            className="text-3xl font-light tabular-nums"
+            style={{ color: active.color }}
+          >
+            {active.value != null ? active.value.toFixed(active.decimals) : "—"}
+          </span>
+          {active.unit && (
+            <span className="text-sm text-surface-400">{active.unit}</span>
+          )}
+        </div>
+        <DeltaChip
+          current={active.value}
+          baseline={active.baseline}
+          unit={active.unit}
+          higherIsBetter={active.higherIsBetter}
+          decimals={active.decimals}
+        />
+      </div>
+
+      {/* ── Date label ───────────────────────────────────────── */}
+      <div className="text-xs text-surface-500 px-1 flex-shrink-0">
+        {formatDateLabel(latest.date)}
+        {totalChange != null && (
+          <span className="ml-2 text-surface-400">
+            {totalChange > 0 ? "+" : ""}
+            {totalChange.toFixed(active.decimals)}
+            {active.unit ? ` ${active.unit}` : ""} overall
+          </span>
+        )}
+      </div>
+
+      {/* ── BMI flavor text ──────────────────────────────────── */}
+      {latest.bmi != null && (() => {
+        const flavor = bmiFlavor(latest.bmi);
+        return (
+          <div
+            className={cn(
+              "text-sm font-medium px-1 flex-shrink-0 leading-tight",
+              flavor.color,
+            )}
+          >
+            {flavor.text}
+          </div>
+        );
+      })()}
+
+      {/* ── Weekly weight trend flavor ───────────────────────── */}
+      {weightWeekChange != null && (() => {
+        const flavor = weightTrendFlavor(weightWeekChange, weightUnit);
+        return (
+          <div
+            className={cn(
+              "text-sm font-medium px-1 flex-shrink-0 leading-tight",
+              flavor.color,
+            )}
+          >
+            {flavor.text}
+          </div>
+        );
+      })()}
+
+      {/* ── Trend chart ──────────────────────────────────────── */}
+      <div className="flex-1 min-h-0">
+        {chartData.length >= 2 ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={chartData}
+              margin={{ top: 4, right: 8, bottom: 0, left: compact ? -10 : 4 }}
+            >
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="var(--color-surface-800)"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 12, fill: "var(--color-surface-500)" }}
+                tickLine={false}
+                axisLine={false}
+                interval="preserveStartEnd"
+                minTickGap={40}
+              />
+              <YAxis
+                tick={{ fontSize: 12, fill: "var(--color-surface-500)" }}
+                tickLine={false}
+                axisLine={false}
+                domain={["auto", "auto"]}
+                width={compact ? 32 : 44}
+              />
+              <Tooltip
+                contentStyle={{
+                  background: "var(--color-surface-900)",
+                  border: "1px solid var(--color-surface-700)",
+                  borderRadius: "8px",
+                  fontSize: 13,
+                }}
+                labelStyle={{ color: "var(--color-surface-300)" }}
+                formatter={(value) => {
+                  const n = typeof value === "number" ? value : Number(value);
+                  const display = isNaN(n)
+                    ? "—"
+                    : `${n.toFixed(active.decimals)}${active.unit ? ` ${active.unit}` : ""}`;
+                  return [display, METRIC_LABELS[activeMetric]];
+                }}
+              />
+              <Line
+                type="monotone"
+                dataKey={activeMetric}
+                stroke={active.color}
+                strokeWidth={2}
+                dot={chartData.length <= 30}
+                activeDot={{ r: 4, strokeWidth: 0 }}
+                connectNulls
+              />
+              {active.goal != null && (
+                <ReferenceLine
+                  y={active.goal}
+                  stroke={active.color}
+                  strokeDasharray="6 4"
+                  strokeOpacity={0.5}
+                  label={{
+                    value: "Goal",
+                    position: "right",
+                    fill: active.color,
+                    fontSize: 12,
+                    opacity: 0.7,
+                  }}
+                />
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="h-full flex items-center justify-center text-surface-500 text-sm">
+            Need at least 2 data points for trend
+          </div>
+        )}
+      </div>
+
+      {/* ── Summary row ──────────────────────────────────────── */}
+      {allTimeHigh != null && allTimeLow != null && (
+        <div className="flex items-center justify-between text-xs text-surface-400 px-1 flex-shrink-0">
+          <span className="tabular-nums">
+            Low: {allTimeLow.toFixed(active.decimals)}
+            {active.unit ? ` ${active.unit}` : ""}
+          </span>
+          <span className="tabular-nums">
+            High: {allTimeHigh.toFixed(active.decimals)}
+            {active.unit ? ` ${active.unit}` : ""}
+          </span>
+          <span className="tabular-nums">
+            {chartData.length} readings ({chartDays}d)
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Most recent weight reading from a window N±tolerance days before the
+ *  anchor date. Returns null if no reading falls in the window. */
+function findWeightNDaysAgo(
+  days: DayEntry[],
+  anchorDate: string,
+  target: number,
+  minDays: number,
+  maxDays: number,
+): number | null {
+  const anchor = new Date(anchorDate + "T00:00:00");
+  if (isNaN(anchor.getTime())) return null;
+  let best: { diff: number; value: number } | null = null;
+  for (const d of days) {
+    if (d.weight == null) continue;
+    const dt = new Date(d.date + "T00:00:00");
+    if (isNaN(dt.getTime())) continue;
+    const daysBack = Math.round((anchor.getTime() - dt.getTime()) / 86400000);
+    if (daysBack < minDays || daysBack > maxDays) continue;
+    const diff = Math.abs(daysBack - target);
+    if (!best || diff < best.diff) best = { diff, value: d.weight };
+  }
+  return best?.value ?? null;
+}
+
+/** Weekly weight change flavor — positive = gained, negative = lost.
+ *  Thresholds scale with unit (lb vs kg). */
+function weightTrendFlavor(
+  change: number,
+  unit: string,
+): { text: string; color: string } {
+  const isKg = unit.toLowerCase().startsWith("kg");
+  const big = isKg ? 1.5 : 3;
+  const small = isKg ? 0.5 : 1;
+  const abs = Math.abs(change);
+  const amount = `${abs.toFixed(1)} ${unit}`;
+  if (change <= -big) return { text: `Down ${amount} this week — melting off. Keep it up.`, color: "text-emerald-400" };
+  if (change <= -small) return { text: `Down ${amount} this week. Trending right.`, color: "text-emerald-400" };
+  if (change < small) return { text: "Holding steady this week.", color: "text-surface-300" };
+  if (change < big) return { text: `Up ${amount} this week — watch the snacks.`, color: "text-amber-600" };
+  return { text: `Up ${amount} in a week, fatass. Stop eating like shit.`, color: "text-orange-400" };
+}
+
+/** Flavor text + color class keyed to standard BMI categories. */
+function bmiFlavor(bmi: number): { text: string; color: string } {
+  if (bmi < 16) return { text: "Severely underweight — go see a doctor.", color: "text-red-400" };
+  if (bmi < 18.5) return { text: "Underweight. Eat a sandwich.", color: "text-amber-600" };
+  if (bmi < 25) return { text: "Dialed in. Keep it up.", color: "text-emerald-400" };
+  if (bmi < 27) return { text: "A touch soft. Hit the gym.", color: "text-amber-600" };
+  if (bmi < 30) return { text: "Overweight, fatass. Get to the gym.", color: "text-orange-400" };
+  if (bmi < 35) return { text: "Obese. Put the fork down and go lift something.", color: "text-orange-500" };
+  if (bmi < 40) return { text: "Seriously obese, fatass. The gym is calling.", color: "text-red-400" };
+  return { text: "Morbidly obese. Please, for the love of god, go to the gym.", color: "text-red-500" };
+}
+
+/** "2026-04-17" → "Apr 17" */
+function formatChartDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+}

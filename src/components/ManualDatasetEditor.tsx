@@ -88,7 +88,7 @@ function ListView({
   return (
     <>
       <div className="flex items-center gap-3 px-5 py-4 border-b border-surface-800/50">
-        <Table2 size={18} className="text-teal-400" />
+        <Table2 size={20} className="text-teal-400" />
         <h2 className="text-sm font-medium text-surface-200 flex-1">Data Sources</h2>
         <button onClick={onClose} className="p-1 text-surface-500 hover:text-surface-200 transition-colors">
           <X size={16} />
@@ -99,8 +99,8 @@ function ListView({
         {/* Manual tables */}
         <div>
           <div className="flex items-center gap-2 mb-2">
-            <Table2 size={13} className="text-teal-400" />
-            <span className="text-[10px] text-surface-500 uppercase tracking-wider">Manual Tables</span>
+            <Table2 size={14} className="text-teal-400" />
+            <span className="text-xs text-surface-500 uppercase tracking-wider">Manual Tables</span>
           </div>
           {datasets.length === 0 ? (
             <p className="text-xs text-surface-600 px-1">No tables yet</p>
@@ -114,7 +114,7 @@ function ListView({
                   <Table2 size={16} className="text-teal-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-surface-200 truncate">{ds.displayName}</p>
-                    <p className="text-[10px] text-surface-500">
+                    <p className="text-xs text-surface-500">
                       {Object.keys(ds.fields).length} columns &middot; {ds.records.length} rows
                       {ds.description && <span> &middot; {ds.description}</span>}
                     </p>
@@ -129,7 +129,7 @@ function ListView({
                     onClick={() => setConfirmDelete({ id: ds.id, name: ds.displayName, kind: "manual" })}
                     className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={14} />
                   </button>
                 </div>
               ))}
@@ -141,8 +141,8 @@ function ListView({
         {derivedDatasets.length > 0 && (
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <Layers size={13} className="text-violet-400" />
-              <span className="text-[10px] text-surface-500 uppercase tracking-wider">Derived Datasets</span>
+              <Layers size={14} className="text-violet-400" />
+              <span className="text-xs text-surface-500 uppercase tracking-wider">Derived Datasets</span>
             </div>
             <div className="space-y-1.5">
               {derivedDatasets.map((ds) => (
@@ -153,12 +153,12 @@ function ListView({
                   <Layers size={16} className="text-violet-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-surface-200 truncate">{ds.displayName}</p>
-                    <p className="text-[10px] text-surface-500">
+                    <p className="text-xs text-surface-500">
                       {ds.mode === "sql" ? "SQL" : "Pipeline"} &middot; {ds.sources.length} source{ds.sources.length !== 1 ? "s" : ""}
                       {ds.description && <span> &middot; {ds.description}</span>}
                     </p>
                     {ds.sql && (
-                      <p className="text-[10px] text-surface-600 font-mono truncate mt-0.5">
+                      <p className="text-xs text-surface-600 font-mono truncate mt-0.5">
                         {ds.sql.slice(0, 80)}{ds.sql.length > 80 ? "…" : ""}
                       </p>
                     )}
@@ -168,7 +168,7 @@ function ListView({
                       onClick={() => onEditDerived(ds.id)}
                       className="flex items-center gap-1 px-2.5 py-1 text-xs text-surface-300 hover:text-surface-100 transition-colors rounded-lg bg-surface-700/60 hover:bg-surface-700 cursor-pointer"
                     >
-                      <Pencil size={11} />
+                      <Pencil size={12} />
                       Edit
                     </button>
                   )}
@@ -176,7 +176,7 @@ function ListView({
                     onClick={() => setConfirmDelete({ id: ds.id, name: ds.displayName, kind: "derived" })}
                     className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={14} />
                   </button>
                 </div>
               ))}
@@ -369,7 +369,7 @@ function EditorView({
         >
           <ArrowLeft size={16} />
         </button>
-        <Table2 size={18} className="text-accent-400" />
+        <Table2 size={20} className="text-accent-400" />
         <h2 className="text-sm font-medium text-surface-200 flex-1">
           {editId ? "Edit Table" : "New Table"}
         </h2>
@@ -443,7 +443,7 @@ function EditorView({
                   className="p-1.5 text-surface-600 hover:text-red-400 transition-colors shrink-0"
                   disabled={columns.length <= 1}
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={14} />
                 </button>
               </div>
             ))}
@@ -467,11 +467,11 @@ function EditorView({
             <table className="w-full text-sm border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-surface-850">
-                  <th className="px-3 py-2 text-left text-[10px] text-surface-500 uppercase tracking-wider w-10">#</th>
+                  <th className="px-3 py-2 text-left text-xs text-surface-500 uppercase tracking-wider w-10">#</th>
                   {columns.map((col) => (
                     <th
                       key={col.id}
-                      className="px-3 py-2 text-left text-[10px] text-surface-500 uppercase tracking-wider min-w-[140px]"
+                      className="px-3 py-2 text-left text-xs text-surface-500 uppercase tracking-wider min-w-[140px]"
                     >
                       {col.descriptor.label}
                       <span className="text-surface-600 ml-1 normal-case">
@@ -488,7 +488,7 @@ function EditorView({
                     key={rowIdx}
                     className="border-t border-surface-800/50 hover:bg-surface-800/30 transition-colors"
                   >
-                    <td className="px-3 py-1.5 text-[10px] text-surface-600 tabular-nums">
+                    <td className="px-3 py-1.5 text-xs text-surface-600 tabular-nums">
                       {rowIdx + 1}
                     </td>
                     {columns.map((col) => (

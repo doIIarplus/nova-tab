@@ -90,17 +90,18 @@ function CardRow({ card }: { card: NormalizedRecord }) {
           <path d="M8.5 16.5a5 5 0 0 1 0-9" />
           <path d="M12 19a9 9 0 0 1 0-14" />
         </svg>
-        {/* Card number hint */}
-        <span className="absolute bottom-0.5 left-1.5 text-[5px] text-white/50 font-mono tracking-[0.15em]">
-          {mask ? `••${mask}` : "••••"}
-        </span>
       </div>
 
       {/* Name & institution */}
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-surface-200 font-medium truncate">{name}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm text-surface-200 font-medium truncate">{name}</p>
+          {mask && (
+            <span className="text-xs text-surface-500 font-mono shrink-0">••{mask}</span>
+          )}
+        </div>
         {institution && (
-          <p className="text-[10px] text-surface-500 truncate">{institution}</p>
+          <p className="text-xs text-surface-500 truncate">{institution}</p>
         )}
       </div>
 
@@ -113,7 +114,7 @@ function CardRow({ card }: { card: NormalizedRecord }) {
           {formatCurrency(balance)}
         </p>
         {available != null && (
-          <p className="text-[10px] text-surface-500 tabular-nums">
+          <p className="text-xs text-surface-500 tabular-nums">
             {formatCurrency(available)} avail
           </p>
         )}

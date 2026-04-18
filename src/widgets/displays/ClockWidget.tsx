@@ -133,7 +133,7 @@ function ZoneClock({ zone, now, use24h }: { zone: ClockZone; now: Date; use24h: 
 
   return (
     <div className="flex items-baseline gap-1.5">
-      <span className="text-[10px] text-surface-500 uppercase tracking-wider">{zone.label}</span>
+      <span className="text-xs text-surface-500">{zone.label}</span>
       <span className="text-sm text-surface-300 tabular-nums">{timeStr}</span>
     </div>
   );

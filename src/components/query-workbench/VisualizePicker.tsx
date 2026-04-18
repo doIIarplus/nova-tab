@@ -68,17 +68,17 @@ export function VisualizePicker({ aggregations, fields, onChange }: VisualizePic
           <select
             value={agg.operation}
             onChange={(e) => updateAgg(idx, { operation: e.target.value as AggregationDef["operation"] })}
-            className="bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            className="bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
           >
             {ALL_OPS.map((op) => (
               <option key={op.value} value={op.value}>{op.label}</option>
             ))}
           </select>
-          <span className="text-[10px] text-surface-500">of</span>
+          <span className="text-xs text-surface-500">of</span>
           <select
             value={agg.sourceField}
             onChange={(e) => updateAgg(idx, { sourceField: e.target.value })}
-            className="flex-1 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-[11px] text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            className="flex-1 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
           >
             {fieldKeys.map((f) => (
               <option key={f} value={f}>{fields[f]?.label ?? f}</option>
@@ -95,7 +95,7 @@ export function VisualizePicker({ aggregations, fields, onChange }: VisualizePic
       <button
         onClick={addAgg}
         disabled={fieldKeys.length === 0}
-        className="flex items-center gap-1 text-[11px] text-accent-400 hover:text-accent-300 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+        className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
       >
         <Plus size={12} />
         Add aggregation

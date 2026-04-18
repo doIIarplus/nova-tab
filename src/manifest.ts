@@ -2,7 +2,7 @@ import { defineManifest } from "@crxjs/vite-plugin";
 
 const googleClientId =
   (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID) ||
-  "588774409717-qo2a456udjcp91g3ae1kg3ib76n5sp4n.apps.googleusercontent.com";
+  "588774409717-cfsj58a74j3toes2vdrha0v9169550oo.apps.googleusercontent.com";
 
 export default defineManifest({
   manifest_version: 3,
@@ -40,6 +40,7 @@ export default defineManifest({
     "https://api.open-meteo.com/*",
     "https://www.airnowapi.org/*",
     "https://api.ouraring.com/*",
+    "https://api.hevyapp.com/*",
   ],
 
   optional_host_permissions: [
@@ -52,6 +53,7 @@ export default defineManifest({
       "https://www.googleapis.com/auth/gmail.readonly",
       "https://www.googleapis.com/auth/calendar",
       "https://www.googleapis.com/auth/tasks",
+      "https://www.googleapis.com/auth/drive.readonly",
     ],
   },
 

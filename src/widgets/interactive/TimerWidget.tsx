@@ -170,7 +170,7 @@ export function TimerWidget({ config }: { config: WidgetConfig }) {
               key={p.label}
               onClick={() => selectPreset(p.seconds)}
               className={cn(
-                "px-2 py-0.5 rounded text-[10px] transition-colors cursor-pointer",
+                "px-2 py-0.5 rounded text-xs transition-colors cursor-pointer",
                 totalSeconds === p.seconds
                   ? "bg-accent-500/20 text-accent-400"
                   : "text-surface-500 hover:text-surface-300 hover:bg-surface-800",

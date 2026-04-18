@@ -361,7 +361,7 @@ export function CardBenefitsWidget({ config }: { config: WidgetConfig }) {
                             {b.kind === "free-night" ? "Free night" : "Perk"}
                           </span>
                         )}
-                        <p className="text-[10px] text-surface-600">{pLabel}</p>
+                        <p className="text-xs text-surface-600">{pLabel}</p>
                       </div>
                     </button>
                   );

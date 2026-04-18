@@ -74,8 +74,8 @@ export function TableDisplay({ data, options }: WidgetRenderProps) {
                     {data.fields[col]?.label ?? col}
                     {sortState?.field === col && (
                       sortState.direction === "asc"
-                        ? <ArrowUp size={10} className="text-accent-400" />
-                        : <ArrowDown size={10} className="text-accent-400" />
+                        ? <ArrowUp size={12} className="text-accent-400" />
+                        : <ArrowDown size={12} className="text-accent-400" />
                     )}
                   </span>
                 </th>
@@ -90,7 +90,7 @@ export function TableDisplay({ data, options }: WidgetRenderProps) {
                       value={filters[col] ?? ""}
                       onChange={(e) => setFilters((f) => ({ ...f, [col]: e.target.value }))}
                       placeholder="Filter..."
-                      className="w-full px-1.5 py-0.5 text-[10px] bg-surface-800/80 border border-surface-700/50 rounded text-surface-300 placeholder:text-surface-600 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+                      className="w-full px-1.5 py-0.5 text-xs bg-surface-800/80 border border-surface-700/50 rounded text-surface-300 placeholder:text-surface-600 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
                     />
                   </th>
                 ))}
@@ -123,7 +123,7 @@ export function TableDisplay({ data, options }: WidgetRenderProps) {
         </table>
       </div>
       {/* Footer */}
-      <div className="flex items-center justify-between px-2 py-1 border-t border-surface-800/50 text-[10px] text-surface-500 shrink-0">
+      <div className="flex items-center justify-between px-2 py-1 border-t border-surface-800/50 text-xs text-surface-500 shrink-0">
         <span>
           {sortedRows.length}{filteredRows.length !== data.rows.length ? ` of ${data.rows.length}` : ""} rows
         </span>

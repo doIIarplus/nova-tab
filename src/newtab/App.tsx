@@ -295,7 +295,7 @@ export default function App() {
           aria-label="Menu"
           className="w-10 h-10 rounded-full bg-surface-900/80 backdrop-blur-md border border-surface-700/50 shadow-lg flex items-center justify-center text-surface-400 hover:text-surface-100 transition-colors cursor-pointer"
         >
-          {menuOpen ? <X size={18} /> : <Menu size={18} />}
+          {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>
 

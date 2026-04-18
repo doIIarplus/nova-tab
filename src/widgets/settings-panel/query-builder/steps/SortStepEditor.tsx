@@ -50,7 +50,7 @@ export function SortStepEditor({ sorts, fields, onChange }: SortStepEditorProps)
             onClick={() => updateSort(i, { direction: sort.direction === "asc" ? "desc" : "asc" })}
             className="flex items-center gap-0.5 w-[70px] shrink-0 bg-surface-850 border border-surface-700/50 rounded-lg px-1.5 py-1.5 text-xs text-surface-200 hover:border-accent-500/50"
           >
-            <ArrowUpDown size={10} />
+            <ArrowUpDown size={12} />
             {sort.direction === "asc" ? "A → Z" : "Z → A"}
           </button>
 
@@ -62,9 +62,9 @@ export function SortStepEditor({ sorts, fields, onChange }: SortStepEditorProps)
 
       <button
         onClick={addSort}
-        className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300"
+        className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
       >
-        <Plus size={10} /> Add sort
+        <Plus size={12} /> Add sort
       </button>
     </div>
   );

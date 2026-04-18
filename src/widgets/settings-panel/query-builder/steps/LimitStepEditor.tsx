@@ -8,7 +8,7 @@ export function LimitStepEditor({ count, offset, onChange }: LimitStepEditorProp
   return (
     <div className="flex items-center gap-2">
       <div className="flex items-center gap-1.5">
-        <label className="text-[10px] text-surface-500 whitespace-nowrap">Show</label>
+        <label className="text-xs text-surface-500 whitespace-nowrap">Show</label>
         <input
           type="number"
           min={1}
@@ -17,11 +17,11 @@ export function LimitStepEditor({ count, offset, onChange }: LimitStepEditorProp
           onChange={(e) => onChange(Math.max(1, Number(e.target.value) || 1), offset)}
           className="w-[60px] bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1.5 text-xs text-surface-200 outline-none"
         />
-        <span className="text-[10px] text-surface-500">rows</span>
+        <span className="text-xs text-surface-500">rows</span>
       </div>
 
       <div className="flex items-center gap-1.5">
-        <label className="text-[10px] text-surface-500 whitespace-nowrap">skip</label>
+        <label className="text-xs text-surface-500 whitespace-nowrap">skip</label>
         <input
           type="number"
           min={0}

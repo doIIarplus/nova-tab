@@ -75,7 +75,7 @@ export function QuickLinksWidget({ config }: { config: WidgetConfig }) {
               />
             </div>
             {showLabels && (
-              <span className="text-[11px] text-surface-400 truncate w-full text-center group-hover:text-surface-200 transition-colors leading-tight">
+              <span className="text-xs text-surface-400 truncate w-full text-center group-hover:text-surface-200 transition-colors leading-tight">
                 {link.title}
               </span>
             )}

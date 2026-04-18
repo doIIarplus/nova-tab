@@ -147,7 +147,7 @@ function renderMarkdown(text: string) {
           className="list-disc list-outside pl-4 space-y-0.5 my-1"
         >
           {listItems.map((item, i) => (
-            <li key={i} className="text-surface-300 text-[15px] leading-relaxed">
+            <li key={i} className="text-surface-300 text-sm leading-relaxed">
               {formatInline(item)}
             </li>
           ))}
@@ -162,7 +162,7 @@ function renderMarkdown(text: string) {
           className="list-decimal list-outside pl-4 space-y-0.5 my-1"
         >
           {orderedItems.map((item, i) => (
-            <li key={i} className="text-surface-300 text-[15px] leading-relaxed">
+            <li key={i} className="text-surface-300 text-sm leading-relaxed">
               {formatInline(item)}
             </li>
           ))}
@@ -178,10 +178,10 @@ function renderMarkdown(text: string) {
         elements.push(
           <pre
             key={`code-${elements.length}`}
-            className="bg-surface-950/60 rounded-lg p-3 text-[14px] text-surface-300 overflow-x-auto my-1.5 font-mono border border-surface-800/50"
+            className="bg-surface-950/60 rounded-lg p-3 text-sm text-surface-300 overflow-x-auto my-1.5 font-mono border border-surface-800/50"
           >
             {codeLang && (
-              <div className="text-[12px] text-surface-600 mb-1.5 uppercase tracking-wider">
+              <div className="text-xs text-surface-600 mb-1.5 uppercase tracking-wider">
                 {codeLang}
               </div>
             )}
@@ -207,21 +207,21 @@ function renderMarkdown(text: string) {
     if (line.startsWith("# ")) {
       flushList();
       elements.push(
-        <h3 key={elements.length} className="text-[17px] font-semibold text-surface-100 mt-2 mb-0.5">
+        <h3 key={elements.length} className="text-base font-semibold text-surface-100 mt-2 mb-0.5">
           {formatInline(line.slice(2))}
         </h3>,
       );
     } else if (line.startsWith("## ")) {
       flushList();
       elements.push(
-        <h4 key={elements.length} className="text-[16px] font-semibold text-surface-100 mt-1.5 mb-0.5">
+        <h4 key={elements.length} className="text-base font-semibold text-surface-100 mt-1.5 mb-0.5">
           {formatInline(line.slice(3))}
         </h4>,
       );
     } else if (line.startsWith("### ")) {
       flushList();
       elements.push(
-        <h5 key={elements.length} className="text-[15px] font-medium text-surface-200 mt-1 mb-0.5">
+        <h5 key={elements.length} className="text-sm font-medium text-surface-200 mt-1 mb-0.5">
           {formatInline(line.slice(4))}
         </h5>,
       );
@@ -236,7 +236,7 @@ function renderMarkdown(text: string) {
     } else {
       flushList();
       elements.push(
-        <p key={elements.length} className="text-[15px] leading-relaxed my-0.5">
+        <p key={elements.length} className="text-sm leading-relaxed my-0.5">
           {formatInline(line)}
         </p>,
       );
@@ -600,7 +600,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
           <MessageSquare size={12} className="shrink-0" />
           <span className="truncate">{activeConversation?.title ?? "New chat"}</span>
           <ChevronDown
-            size={10}
+            size={12}
             className={cn(
               "shrink-0 transition-transform ml-auto",
               showHistory && "rotate-180",
@@ -617,21 +617,21 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
           )}
           title="API key settings"
         >
-          <KeyRound size={13} />
+          <KeyRound size={14} />
         </button>
         <button
           onClick={newChat}
           className="p-1.5 rounded-lg text-surface-500 hover:text-surface-200 hover:bg-surface-800/40 transition-colors cursor-pointer shrink-0"
           title="New chat"
         >
-          <Plus size={13} />
+          <Plus size={14} />
         </button>
       </div>
 
       {/* ── API key editor ── */}
       {showKeyEditor && (
         <div className="shrink-0 mb-2 p-2.5 bg-surface-850/80 border border-surface-700/50 rounded-xl">
-          <p className="text-[11px] text-surface-400 mb-2">
+          <p className="text-xs text-surface-400 mb-2">
             {apiKey ? "Update or replace your API key" : "Enter your Anthropic API key"}
           </p>
           <div className="flex items-center gap-1.5">
@@ -649,11 +649,11 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
               className="p-1.5 rounded-lg bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-30 cursor-pointer disabled:cursor-default shrink-0"
               title="Save key"
             >
-              <Check size={13} />
+              <Check size={14} />
             </button>
           </div>
           {apiKey && (
-            <p className="text-[10px] text-surface-600 mt-1.5">
+            <p className="text-xs text-surface-600 mt-1.5">
               Current key: {apiKey.slice(0, 10)}•••{apiKey.slice(-4)}
             </p>
           )}
@@ -683,7 +683,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                   <MessageSquare size={12} className="shrink-0 opacity-50" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs truncate">{conv.title}</p>
-                    <p className="text-[10px] text-surface-600">
+                    <p className="text-xs text-surface-600">
                       {conv.messages.length} message{conv.messages.length !== 1 ? "s" : ""}{" "}
                       · {formatTime(conv.updatedAt)}
                     </p>
@@ -696,7 +696,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                     className="p-1 rounded text-surface-600 hover:text-red-400 opacity-0 group-hover/conv:opacity-100 transition-all cursor-pointer"
                     title="Delete"
                   >
-                    <Trash2 size={11} />
+                    <Trash2 size={12} />
                   </button>
                 </div>
               ))
@@ -741,13 +741,13 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                   <div className="flex items-baseline gap-2 mb-0.5">
                     <span
                       className={cn(
-                        "text-[13px] font-medium",
+                        "text-sm font-medium",
                         msg.role === "user" ? "text-accent-400" : "text-surface-400",
                       )}
                     >
                       {msg.role === "user" ? "You" : "Claude"}
                     </span>
-                    <span className="text-[12px] text-surface-600">
+                    <span className="text-xs text-surface-600">
                       {formatTime(msg.timestamp)}
                     </span>
                   </div>
@@ -756,12 +756,12 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                       {renderMarkdown(msg.content)}
                     </div>
                   ) : (
-                    <p className="text-[15px] text-surface-200 leading-relaxed whitespace-pre-wrap break-words">
+                    <p className="text-sm text-surface-200 leading-relaxed whitespace-pre-wrap break-words">
                       {msg.content}
                     </p>
                   )}
                   {msg.tokens && (
-                    <p className="text-[12px] text-surface-700 mt-1">
+                    <p className="text-xs text-surface-700 mt-1">
                       {msg.tokens.input + msg.tokens.output} tokens
                     </p>
                   )}
@@ -796,12 +796,12 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
             <button
               ref={modelBtnRef}
               onClick={() => setShowModelPicker((v) => !v)}
-              className="flex items-center gap-1 text-[11px] text-surface-500 hover:text-surface-300 transition-colors cursor-pointer px-2 rounded-lg border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800/40"
+              className="flex items-center gap-1 text-xs text-surface-500 hover:text-surface-300 transition-colors cursor-pointer px-2 rounded-lg border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800/40"
               title={modelLabel}
             >
               <span>{modelLabel}</span>
               <ChevronDown
-                size={10}
+                size={12}
                 className={cn("transition-transform", showModelPicker && "rotate-180")}
               />
             </button>
@@ -828,7 +828,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
                   >
                     <div>
                       <p className="text-xs font-medium">{m.label}</p>
-                      <p className="text-[10px] text-surface-600">{m.description}</p>
+                      <p className="text-xs text-surface-600">{m.description}</p>
                     </div>
                     {m.id === model && (
                       <div className="w-1.5 h-1.5 rounded-full bg-accent-500 shrink-0" />
@@ -872,7 +872,7 @@ export function ChatWidget({ config }: { config: WidgetConfig }) {
           </div>
         </div>
         {messages.length > 0 && (
-          <p className="text-[10px] text-surface-700 text-center mt-1">
+          <p className="text-xs text-surface-700 text-center mt-1">
             {messages.length} message{messages.length !== 1 ? "s" : ""}
           </p>
         )}

@@ -83,7 +83,7 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">Value</span>
+        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Value</span>
         <div className="flex items-end gap-2">
           <div className="flex-1">
             <FieldPicker
@@ -94,7 +94,7 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
             />
           </div>
           <div>
-            <label className="text-[10px] text-surface-500 mb-0.5 block">Aggregation</label>
+            <label className="text-xs text-surface-500 mb-0.5 block">Aggregation</label>
             <select
               value={operation}
               onChange={(e) => {
@@ -115,7 +115,7 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
       <div className="space-y-1.5">
         <button
           onClick={() => setShowFilter(!showFilter)}
-          className="text-[10px] text-surface-400 hover:text-surface-300"
+          className="text-xs text-surface-400 hover:text-surface-300"
         >
           {showFilter ? "- Hide filter" : "+ Add filter"}
         </button>

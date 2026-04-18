@@ -14,6 +14,8 @@ import { frankfurterConnector } from "./frankfurter/frankfurter-connector.js";
 import { openMeteoConnector } from "./open-meteo/open-meteo-connector.js";
 import { airnowConnector } from "./airnow/airnow-connector.js";
 import { ouraConnector } from "./oura/oura-connector.js";
+import { appleHealthDriveConnector } from "./apple-health-drive/apple-health-drive-connector.js";
+import { hevyConnector } from "./hevy/hevy-connector.js";
 
 export function registerAllConnectors(): void {
   connectorRegistry.register(customApiConnector);
@@ -31,4 +33,6 @@ export function registerAllConnectors(): void {
   connectorRegistry.register(openMeteoConnector);
   connectorRegistry.register(airnowConnector);
   connectorRegistry.register(ouraConnector);
+  connectorRegistry.register(appleHealthDriveConnector);
+  connectorRegistry.register(hevyConnector);
 }

@@ -101,7 +101,7 @@ export function PageImportModal({ onClose }: PageImportModalProps) {
               onClick={() => fileInputRef.current?.click()}
               className="w-full py-8 rounded-xl border-2 border-dashed border-surface-700 hover:border-accent-500/50 text-surface-400 hover:text-surface-300 transition-colors cursor-pointer flex flex-col items-center gap-2"
             >
-              <Upload size={24} />
+              <Upload size={20} />
               <span className="text-sm">Choose file</span>
             </button>
           </div>

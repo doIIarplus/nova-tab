@@ -89,22 +89,22 @@ export function WeatherWidget({ data, options, onUpdateOption }: WidgetRenderPro
       <div className="flex items-center gap-3 text-xs text-surface-400">
         {feelsLike != null && (
           <span className="flex items-center gap-1">
-            <Thermometer size={11} /> Feels {Math.round(feelsLike)}{unit}
+            <Thermometer size={12} /> Feels {Math.round(feelsLike)}{unit}
           </span>
         )}
         {today.humidity != null && (
           <span className="flex items-center gap-1">
-            <Droplets size={11} /> {today.humidity}%
+            <Droplets size={12} /> {today.humidity}%
           </span>
         )}
         {today.windSpeed != null && (
           <span className="flex items-center gap-1">
-            <Wind size={11} /> {Math.round(today.windSpeed as number)}
+            <Wind size={12} /> {Math.round(today.windSpeed as number)}
           </span>
         )}
         {today.uvIndex != null && (
           <span className="flex items-center gap-1">
-            <Eye size={11} /> UV {today.uvIndex}
+            <Eye size={12} /> UV {today.uvIndex}
           </span>
         )}
       </div>
@@ -123,7 +123,7 @@ export function WeatherWidget({ data, options, onUpdateOption }: WidgetRenderPro
                   key={i}
                   className="flex flex-col items-center gap-1 py-2 px-1 rounded-lg bg-surface-800/40"
                 >
-                  <span className="text-[10px] text-surface-400 uppercase">{dayName}</span>
+                  <span className="text-xs text-surface-400">{dayName}</span>
                   {weatherIcon(day.weatherCode as number, true, 18)}
                   <div className="text-xs tabular-nums">
                     <span className="text-surface-200">{dayMax != null ? Math.round(dayMax) : "—"}°</span>
@@ -131,7 +131,7 @@ export function WeatherWidget({ data, options, onUpdateOption }: WidgetRenderPro
                     <span className="text-surface-500">{dayMin != null ? Math.round(dayMin) : "—"}°</span>
                   </div>
                   {day.precipProbability != null && (day.precipProbability as number) > 0 && (
-                    <span className="text-[9px] text-blue-400">
+                    <span className="text-xs text-blue-400">
                       {day.precipProbability}%
                     </span>
                   )}

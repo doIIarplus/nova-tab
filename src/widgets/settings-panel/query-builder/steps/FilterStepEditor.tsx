@@ -71,11 +71,11 @@ export function FilterStepEditor({ conditions, logic, fields, onChange }: Filter
     <div className="space-y-1.5">
       {conditions.length > 1 && (
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] text-surface-500">Match</span>
+          <span className="text-xs text-surface-500">Match</span>
           <select
             value={logic}
             onChange={(e) => onChange(conditions, e.target.value as "and" | "or")}
-            className="bg-surface-850 border border-surface-700/50 rounded px-1.5 py-0.5 text-[10px] text-surface-300 outline-none"
+            className="bg-surface-850 border border-surface-700/50 rounded px-1.5 py-0.5 text-xs text-surface-300 outline-none"
           >
             <option value="and">all conditions (AND)</option>
             <option value="or">any condition (OR)</option>
@@ -145,9 +145,9 @@ export function FilterStepEditor({ conditions, logic, fields, onChange }: Filter
 
       <button
         onClick={addCondition}
-        className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300"
+        className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
       >
-        <Plus size={10} /> Add condition
+        <Plus size={12} /> Add condition
       </button>
     </div>
   );

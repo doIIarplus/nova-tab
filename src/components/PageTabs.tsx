@@ -22,6 +22,7 @@ export function PageTabs() {
   const addPage = usePageStore((s) => s.addPage);
   const removePage = usePageStore((s) => s.removePage);
   const updatePage = usePageStore((s) => s.updatePage);
+  const reorderPages = usePageStore((s) => s.reorderPages);
   const removeWidgetsByPage = useWidgetStore((s) => s.removeWidgetsByPage);
   const addWidget = useWidgetStore((s) => s.addWidget);
   const widgets = useWidgetStore((s) => s.widgets);
@@ -38,6 +39,7 @@ export function PageTabs() {
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [menuPageId, setMenuPageId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const editRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const addToast = useToastStore((s) => s.addToast);
@@ -143,6 +145,31 @@ export function PageTabs() {
   const widgetCountForPage = (pageId: string) =>
     widgets.filter((w) => w.pageId === pageId).length;
 
+  const handleDragStart = (e: React.DragEvent, pageId: string) => {
+    setDraggingId(pageId);
+    e.dataTransfer.effectAllowed = "move";
+    // Firefox requires data to initiate drag
+    try { e.dataTransfer.setData("text/plain", pageId); } catch { /* noop */ }
+  };
+
+  const handleDragOver = (e: React.DragEvent, overId: string) => {
+    if (!draggingId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (draggingId === overId) return;
+    const order = pages.map((p) => p.id);
+    const fromIdx = order.indexOf(draggingId);
+    const toIdx = order.indexOf(overId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    order.splice(fromIdx, 1);
+    order.splice(toIdx, 0, draggingId);
+    reorderPages(order);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+  };
+
   // Don't render tabs if only one page
   if (pages.length <= 1) {
     return (
@@ -191,24 +218,35 @@ export function PageTabs() {
               const isEditing = editingId === page.id;
               const isMenuOpen = menuPageId === page.id;
 
+              const isDragging = draggingId === page.id;
+
               return (
-                <div key={page.id} className="relative group/tab flex items-center shrink-0 mr-1">
+                <div
+                  key={page.id}
+                  className="relative group/tab flex items-center shrink-0 mr-1"
+                  onDragOver={(e) => handleDragOver(e, page.id)}
+                >
                   <div
+                    draggable={!isEditing}
+                    onDragStart={(e) => handleDragStart(e, page.id)}
+                    onDragEnd={handleDragEnd}
                     onClick={() => !isEditing && handlePageClick(page)}
                     onDoubleClick={() => startEditing(page)}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-all duration-200 cursor-pointer select-none",
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-all duration-200 select-none",
+                      isEditing ? "cursor-text" : "cursor-grab active:cursor-grabbing",
                       isActive
                         ? "bg-surface-700/80 text-surface-100 shadow-sm"
                         : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/50",
+                      isDragging && "opacity-40",
                     )}
                     role="tab"
                     aria-selected={isActive}
                   >
                     {page.lockType && (
                       isUnlocked(page.id)
-                        ? <LockOpen size={10} className="text-green-400/70 shrink-0" />
-                        : <Lock size={10} className="text-surface-500 shrink-0" />
+                        ? <LockOpen size={12} className="text-green-400/70 shrink-0" />
+                        : <Lock size={12} className="text-surface-500 shrink-0" />
                     )}
                     {isEditing ? (
                       <input
@@ -246,7 +284,7 @@ export function PageTabs() {
                       )}
                       aria-label={`Options for ${page.name}`}
                     >
-                      <MoreHorizontal size={8} />
+                      <MoreHorizontal size={12} />
                     </button>
                   )}
                 </div>

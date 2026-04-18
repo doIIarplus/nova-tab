@@ -10,6 +10,7 @@ import { executePipeline } from "@/core/pipeline/engine.js";
 import { executeSqlQuery } from "@/core/pipeline/sql-engine.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import { getCredential } from "@/core/auth/token-cache.js";
+import { resolveConfigMacros } from "@/core/connector-config-resolver.js";
 import type { DataTable, DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformPipeline, TransformStep, FilterStep, SortStep, GroupByStep, HavingStep, LimitStep, SelectFieldsStep } from "@/core/types/transform.js";
 import { visualQueryToSql, validateSql, sqlToVisualQuery, type SqlValidation } from "./query-sync.js";
@@ -40,6 +41,11 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
   const [showSave, setShowSave] = useState(false);
   const [sqlValidation, setSqlValidation] = useState<SqlValidation | null>(null);
   const lastEditedBy = useRef<"visual" | "sql">("visual");
+  // Ref to the latest runQuery so callbacks defined before it can invoke it
+  // without re-declaring callbacks whenever runQuery changes.
+  const runQueryRef = useRef<
+    ((live?: boolean, overrides?: Record<string, Record<string, unknown>>) => Promise<void>) | null
+  >(null);
   const { entries: historyEntries, addEntry: addHistoryEntry, clearHistory } = useQueryHistory();
 
   // Load derived dataset for editing
@@ -261,8 +267,14 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
     return { steps };
   }, [visualQuery, timeRange, allFields]);
 
-  // Load source data into DataTable map
-  const loadSources = useCallback(async (live = false): Promise<Map<string, DataTable>> => {
+  // Load source data into DataTable map.
+  // `oneShotOverrides` is an optional map of {instanceId -> options} used only
+  // for the current invocation — passed in by SourceConfigPopover's "Fetch Live"
+  // so the user can try draft params without persisting them to the store.
+  const loadSources = useCallback(async (
+    live = false,
+    oneShotOverrides?: Record<string, Record<string, unknown>>,
+  ): Promise<Map<string, DataTable>> => {
     const sourceMap = new Map<string, DataTable>();
     for (const src of sources) {
       if (src.type === "manual") {
@@ -284,7 +296,16 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
           ? await getCredential(inst.instanceId)
           : { connectorInstanceId: inst.instanceId, authKind: "none" as const };
         if (!cred) continue;
-        const result = await connector.fetch(inst.options, cred);
+        // Prefer one-shot draft options passed from the popover's "Fetch Live"
+        // button; fall back to saved instance options. Resolve any date macros
+        // (e.g. {{today}}, {{now-7d}}) to ISO strings before handing off to
+        // the connector.
+        const effectiveOptions = oneShotOverrides?.[inst.instanceId] ?? inst.options;
+        const resolvedOptions = resolveConfigMacros(
+          effectiveOptions,
+          connector.manifest.configSchema,
+        );
+        const result = await connector.fetch(resolvedOptions, cred);
         if (result.success && result.data) {
           sourceMap.set(src.alias, {
             fields: result.data.fields,
@@ -316,15 +337,38 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
     return sourceMap;
   }, [sources, instances]);
 
+  // Callback handlers for SourceConfigPopover (passed through DatasetSelector).
+  // Fetch Live uses a one-shot override — no persisted state, no race with
+  // popover close.
+  const handleFetchLiveWithDraft = useCallback(
+    (instanceId: string, draft: Record<string, unknown>) => {
+      runQueryRef.current?.(true, { [instanceId]: draft });
+    },
+    [],
+  );
+
+  const handleSaveDraft = useCallback(
+    (instanceId: string, draft: Record<string, unknown>) => {
+      useConnectorStore.getState().updateInstance(instanceId, { options: draft });
+      if (typeof chrome !== "undefined" && chrome.runtime) {
+        chrome.runtime.sendMessage({ type: "REFRESH_CONNECTOR", instanceId });
+      }
+    },
+    [],
+  );
+
   // Run query
-  const runQuery = useCallback(async (live = false) => {
+  const runQuery = useCallback(async (
+    live = false,
+    oneShotOverrides?: Record<string, Record<string, unknown>>,
+  ) => {
     if (sources.length === 0) return;
     setIsRunning(true);
     setError(null);
     const start = performance.now();
 
     try {
-      const sourceMap = await loadSources(live);
+      const sourceMap = await loadSources(live, oneShotOverrides);
       let data: DataTable;
 
       if (mode === "sql") {
@@ -356,6 +400,12 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
     }
   }, [sources, mode, sql, buildPipeline, loadSources, addHistoryEntry, visualQuery]);
 
+  // Keep the ref in sync so popover callbacks can trigger runQuery without
+  // being recreated on every dependency change.
+  useEffect(() => {
+    runQueryRef.current = runQuery;
+  }, [runQuery]);
+
   const handleHistorySelect = useCallback((entry: QueryHistoryEntry) => {
     if (entry.sql) {
       setMode("sql");
@@ -378,7 +428,12 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
 
             <div className="flex-1" />
 
-            <DatasetSelector sources={sources} onChange={setSources} />
+            <DatasetSelector
+              sources={sources}
+              onChange={setSources}
+              onFetchLiveWithDraft={handleFetchLiveWithDraft}
+              onSaveDraft={handleSaveDraft}
+            />
 
             <div className="h-5 w-px bg-surface-800/50" />
 
@@ -389,21 +444,21 @@ export function QueryWorkbench({ onClose, initialDerivedId }: { onClose: () => v
               <button
                 onClick={() => { lastEditedBy.current = "visual"; setMode("visual"); }}
                 className={cn(
-                  "flex items-center gap-1 px-2 py-1 text-[10px] rounded-md transition-colors cursor-pointer",
+                  "flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
                   mode === "visual" ? "bg-surface-700 text-surface-100" : "text-surface-400 hover:text-surface-200",
                 )}
               >
-                <Rows3 size={10} />
+                <Rows3 size={12} />
                 Visual
               </button>
               <button
                 onClick={() => { lastEditedBy.current = "sql"; setMode("sql"); }}
                 className={cn(
-                  "flex items-center gap-1 px-2 py-1 text-[10px] rounded-md transition-colors cursor-pointer",
+                  "flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
                   mode === "sql" ? "bg-surface-700 text-surface-100" : "text-surface-400 hover:text-surface-200",
                 )}
               >
-                <Code size={10} />
+                <Code size={12} />
                 SQL
               </button>
             </div>

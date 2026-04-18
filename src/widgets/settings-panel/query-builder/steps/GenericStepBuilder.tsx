@@ -80,9 +80,9 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
     <div className="border-t border-surface-700/30 pt-2">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1 text-[10px] text-surface-500 hover:text-surface-300"
+        className="flex items-center gap-1 text-xs text-surface-500 hover:text-surface-300"
       >
-        {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         Advanced: Custom pipeline steps
         {steps.length > 0 && (
           <span className="ml-1 text-surface-600">({steps.length})</span>
@@ -102,13 +102,13 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
                   {stepLabel(step)}
                 </button>
                 <button onClick={() => moveStep(i, -1)} disabled={i === 0} className="p-0.5 text-surface-600 hover:text-surface-300 disabled:opacity-30">
-                  <ArrowUp size={10} />
+                  <ArrowUp size={12} />
                 </button>
                 <button onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} className="p-0.5 text-surface-600 hover:text-surface-300 disabled:opacity-30">
-                  <ArrowDown size={10} />
+                  <ArrowDown size={12} />
                 </button>
                 <button onClick={() => removeStep(i)} className="p-0.5 text-surface-600 hover:text-red-400">
-                  <Trash2 size={10} />
+                  <Trash2 size={12} />
                 </button>
               </div>
 
@@ -129,7 +129,7 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
                   e.target.value = "";
                 }
               }}
-              className="bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1 text-[10px] text-surface-400 outline-none"
+              className="bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1 text-xs text-surface-400 outline-none"
             >
               <option value="" disabled>+ Add step...</option>
               {STEP_TYPES.map((t) => (

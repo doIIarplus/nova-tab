@@ -161,7 +161,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
             <button
               key={m}
               onClick={() => { setMode(m); apply(m); }}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                 mode === m
                   ? "bg-accent-500/20 text-accent-400 border border-accent-500/30"
                   : "bg-surface-850 text-surface-400 border border-surface-700/50 hover:text-surface-300"
@@ -176,7 +176,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
       {/* Group mode controls */}
       {mode === "group" && (
         <div className="space-y-1.5">
-          <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">Group by</span>
+          <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Group by</span>
           {groupFields.map((gf, i) => (
             <div key={i} className="flex items-center gap-1">
               <select
@@ -208,9 +208,9 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
           ))}
           <button
             onClick={addGroupField}
-            className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300"
+            className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
           >
-            <Plus size={10} /> Add field
+            <Plus size={12} /> Add field
           </button>
         </div>
       )}
@@ -229,7 +229,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
               />
             </div>
             <div>
-              <label className="text-[10px] text-surface-500 mb-0.5 block">Bucket</label>
+              <label className="text-xs text-surface-500 mb-0.5 block">Bucket</label>
               <select
                 value={bucket}
                 onChange={(e) => {
@@ -250,7 +250,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
 
       {/* Measures */}
       <div className="space-y-1.5">
-        <span className="text-[10px] font-medium text-surface-400 uppercase tracking-wide">
+        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">
           {isPie ? "Value" : "Measures"}
         </span>
         {aggregations.map((agg, i) => (
@@ -274,9 +274,9 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
         {!isPie && (
           <button
             onClick={addMeasure}
-            className="flex items-center gap-1 text-[10px] text-accent-400 hover:text-accent-300"
+            className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
           >
-            <Plus size={10} /> Add measure
+            <Plus size={12} /> Add measure
           </button>
         )}
       </div>
@@ -285,7 +285,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
       <div className="space-y-1.5">
         <button
           onClick={() => setShowFilter(!showFilter)}
-          className="text-[10px] text-surface-400 hover:text-surface-300"
+          className="text-xs text-surface-400 hover:text-surface-300"
         >
           {showFilter ? "- Hide filter" : "+ Add filter"}
         </button>

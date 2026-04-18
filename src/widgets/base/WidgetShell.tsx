@@ -35,6 +35,15 @@ import { WeatherWidget } from "@/widgets/displays/WeatherWidget.js";
 import { AirQualityWidget } from "@/widgets/displays/AirQualityWidget.js";
 import { StockWidget } from "@/widgets/displays/StockWidget.js";
 import { OuraWidget } from "@/widgets/displays/OuraWidget.js";
+import { AppleHealthRing } from "@/widgets/displays/AppleHealthRing.js";
+import { AppleHealthSleep } from "@/widgets/displays/AppleHealthSleep.js";
+import { AppleHealthHRZones } from "@/widgets/displays/AppleHealthHRZones.js";
+import { AppleHealthWorkoutInspector } from "@/widgets/displays/AppleHealthWorkoutInspector.js";
+import { AppleHealthBodyComp } from "@/widgets/displays/AppleHealthBodyComp.js";
+import { HealthSummary } from "@/widgets/displays/HealthSummary.js";
+import { WorkoutCalendarHeatmap } from "@/widgets/displays/WorkoutCalendarHeatmap.js";
+import { HevySetLog } from "@/widgets/displays/HevySetLog.js";
+import { HevyPRTracker } from "@/widgets/displays/HevyPRTracker.js";
 
 type StaticWidgetComponent = React.ComponentType<{ config: WidgetConfig }>;
 type DataWidgetComponent = React.ComponentType<import("@/core/types/widget.js").WidgetRenderProps>;
@@ -68,6 +77,15 @@ const dataWidgets: Record<string, DataWidgetComponent> = {
   "air-quality": AirQualityWidget,
   oura: OuraWidget,
   stock: StockWidget,
+  "apple-health-ring": AppleHealthRing,
+  "apple-health-sleep": AppleHealthSleep,
+  "apple-health-hr-zones": AppleHealthHRZones,
+  "apple-health-workout-inspector": AppleHealthWorkoutInspector,
+  "apple-health-body-comp": AppleHealthBodyComp,
+  "health-summary": HealthSummary,
+  "workout-calendar-heatmap": WorkoutCalendarHeatmap,
+  "hevy-set-log": HevySetLog,
+  "hevy-pr-tracker": HevyPRTracker,
 };
 
 interface WidgetShellProps {
@@ -173,7 +191,7 @@ function DataWidgetShell({
           {dataStatus === "error" && !data && errors.length > 0 ? (
             <div className="h-full flex flex-col items-center justify-center gap-1 text-center p-2">
               <p className="text-xs text-red-400">Data error</p>
-              <p className="text-[10px] text-surface-500 max-w-[250px] line-clamp-3">
+              <p className="text-xs text-surface-500 max-w-[250px] line-clamp-3">
                 {errors[0]?.message}
               </p>
             </div>
@@ -251,14 +269,17 @@ function WidgetFrame({
             >
               {config.title}
             </span>
-            {isLoading && <Loader2 size={12} className="text-surface-500 animate-spin" />}
             {onRefresh && (
               <button
                 onClick={onRefresh}
+                disabled={isLoading}
                 aria-label="Refresh"
-                className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
+                className={cn(
+                  "p-1.5 transition-colors cursor-pointer",
+                  isLoading ? "text-accent-400" : "text-surface-600 hover:text-surface-200",
+                )}
               >
-                <RefreshCw size={12} />
+                <RefreshCw size={12} className={isLoading ? "animate-spin" : ""} />
               </button>
             )}
             <button

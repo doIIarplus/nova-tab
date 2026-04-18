@@ -1,19 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Database, Plus, X, Trash2, RefreshCw, Check, AlertCircle, Pencil,
-  Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet, Table2,
+  Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet, Table2, HeartPulse, UserCog,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
-import { useConnectorStore } from "@/stores/connector-store.js";
+import { useConnectorStore, getStoredData } from "@/stores/connector-store.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import { registerAllConnectors } from "@/connectors/index.js";
-import { storeCredential, deleteCredential } from "@/core/auth/token-cache.js";
+import { storeCredential, deleteCredential, getCredential } from "@/core/auth/token-cache.js";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
 import { useToastStore } from "@/stores/toast-store.js";
 import { setApiKey } from "@/core/auth/api-key-store.js";
-import { authenticateGoogle } from "@/core/auth/oauth-manager.js";
+import { authenticateGoogle, revokeGoogleToken } from "@/core/auth/oauth-manager.js";
 import type { ConnectorInstanceConfig, StoredCredential } from "@/core/types/connector.js";
 import { ManualDatasetManager } from "./ManualDatasetEditor.js";
+import { ConfigFieldRenderer } from "./ConfigFieldRenderer.js";
 
 registerAllConnectors();
 
@@ -26,13 +27,23 @@ const iconMap: Record<string, React.ReactNode> = {
   landmark: <Landmark size={16} />,
   wallet: <Wallet size={16} />,
   globe: <Globe size={16} />,
+  "heart-pulse": <HeartPulse size={16} />,
 };
+
+interface InstanceStatus {
+  status: "fresh" | "stale" | "error";
+  errorCode?: string;
+  errorMessage?: string;
+}
 
 export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }) {
   const [open, setOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [accountEmails, setAccountEmails] = useState<Record<string, string>>({});
+  const [instanceStatuses, setInstanceStatuses] = useState<Record<string, InstanceStatus>>({});
+  const [reconnectingId, setReconnectingId] = useState<string | null>(null);
   const addToast = useToastStore((s) => s.addToast);
   const instances = useConnectorStore((s) => s.instances);
   const addInstance = useConnectorStore((s) => s.addInstance);
@@ -41,11 +52,80 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
 
   const manifests = connectorRegistry.getAllManifests();
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      const nextEmails: Record<string, string> = {};
+      const nextStatuses: Record<string, InstanceStatus> = {};
+      for (const inst of instances) {
+        const manifest = connectorRegistry.getConnector(inst.typeId)?.manifest;
+        if (manifest?.auth.kind === "oauth2") {
+          const cred = await getCredential(inst.instanceId);
+          if (cred?.accountEmail) nextEmails[inst.instanceId] = cred.accountEmail;
+        }
+        const entry = await getStoredData(inst.instanceId);
+        if (entry) {
+          nextStatuses[inst.instanceId] = {
+            status: entry.status,
+            errorCode: entry.lastError?.code,
+            errorMessage: entry.lastError?.message,
+          };
+        }
+      }
+      if (!cancelled) {
+        setAccountEmails(nextEmails);
+        setInstanceStatuses(nextStatuses);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, instances]);
+
+  const handleReconnectGoogle = async (instanceId: string) => {
+    const inst = instances.find((i) => i.instanceId === instanceId);
+    const manifest = inst ? connectorRegistry.getConnector(inst.typeId)?.manifest : undefined;
+    if (!inst || manifest?.auth.kind !== "oauth2" || manifest.auth.provider !== "google") return;
+    setReconnectingId(instanceId);
+    try {
+      const oldCred = await getCredential(instanceId);
+      const newCred = await authenticateGoogle(instanceId, manifest.auth.scopes);
+      await storeCredential(newCred);
+      if (newCred.accountEmail) {
+        setAccountEmails((prev) => ({ ...prev, [instanceId]: newCred.accountEmail! }));
+      }
+      setInstanceStatuses((prev) => {
+        const next = { ...prev };
+        delete next[instanceId];
+        return next;
+      });
+      if (oldCred?.accessToken && oldCred.accessToken !== newCred.accessToken) {
+        void revokeGoogleToken(oldCred.accessToken);
+      }
+      if (typeof chrome !== "undefined" && chrome.runtime) {
+        chrome.runtime.sendMessage({ type: "REFRESH_CONNECTOR", instanceId });
+      }
+      addToast("Reconnected — refreshing data", "success");
+    } catch (e) {
+      addToast(
+        e instanceof Error ? `Reconnect failed: ${e.message}` : "Reconnect failed",
+        "error",
+      );
+    } finally {
+      setReconnectingId(null);
+    }
+  };
+
   const handleAddConnector = (typeId: string) => {
     setAddingType(typeId);
   };
 
   const handleRemoveConnector = async (instanceId: string) => {
+    const inst = instances.find((i) => i.instanceId === instanceId);
+    const manifest = inst ? connectorRegistry.getConnector(inst.typeId)?.manifest : undefined;
+    if (manifest?.auth.kind === "oauth2" && manifest.auth.provider === "google") {
+      const cred = await getCredential(instanceId);
+      if (cred?.accessToken) void revokeGoogleToken(cred.accessToken);
+    }
     removeInstance(instanceId);
     await deleteCredential(instanceId);
     // Remove cached data
@@ -83,20 +163,48 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
               <div className="mb-3 space-y-1">
                 {instances.map((inst) => {
                   const manifest = connectorRegistry.getConnector(inst.typeId)?.manifest;
+                  const status = instanceStatuses[inst.instanceId];
+                  const isAuthError = status?.status === "error" && status.errorCode === "AUTH_EXPIRED";
+                  const isOtherError = status?.status === "error" && !isAuthError;
+                  const isGoogleOAuth =
+                    manifest?.auth.kind === "oauth2" && manifest.auth.provider === "google";
+                  const isReconnecting = reconnectingId === inst.instanceId;
                   return (
                     <div key={inst.instanceId}>
-                      <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-surface-800/50">
-                        <span className="text-surface-400">
+                      <div
+                        className={cn(
+                          "flex items-center gap-2 px-2 py-1.5 rounded-lg",
+                          isAuthError
+                            ? "bg-red-900/20 ring-1 ring-red-500/30"
+                            : isOtherError
+                              ? "bg-orange-900/15 ring-1 ring-orange-500/20"
+                              : "bg-surface-800/50",
+                        )}
+                      >
+                        <span className={cn(isAuthError ? "text-red-400" : "text-surface-400")}>
                           {iconMap[manifest?.icon ?? "globe"] ?? <Globe size={16} />}
                         </span>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm text-surface-200 truncate">
                             {inst.displayName}
                           </p>
-                          <p className="text-[10px] text-surface-500">
+                          <p className="text-xs text-surface-500 truncate">
                             {manifest?.displayName} &middot; {inst.enabled ? "Active" : "Paused"}
+                            {accountEmails[inst.instanceId] && (
+                              <> &middot; {accountEmails[inst.instanceId]}</>
+                            )}
                           </p>
                         </div>
+                        {isAuthError && isGoogleOAuth && (
+                          <button
+                            onClick={() => handleReconnectGoogle(inst.instanceId)}
+                            disabled={isReconnecting}
+                            className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-red-200 bg-red-500/20 hover:bg-red-500/30 disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            <RefreshCw size={12} className={isReconnecting ? "animate-spin" : ""} />
+                            {isReconnecting ? "…" : "Reconnect"}
+                          </button>
+                        )}
                         <button
                           onClick={() => setEditingId(editingId === inst.instanceId ? null : inst.instanceId)}
                           aria-label="Edit connector"
@@ -112,6 +220,14 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
                           <Trash2 size={12} />
                         </button>
                       </div>
+                      {status?.status === "error" && status.errorMessage && (
+                        <div className="mt-1 px-2 py-1 text-xs text-red-300/90 bg-red-500/5 rounded flex items-start gap-1.5">
+                          <AlertCircle size={12} className="mt-0.5 shrink-0" />
+                          <span className="break-words">
+                            {isAuthError ? "Signed out — reconnect to continue fetching" : status.errorMessage}
+                          </span>
+                        </div>
+                      )}
                       {editingId === inst.instanceId && (
                         <EditConnectorForm
                           instance={inst}
@@ -141,7 +257,7 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
               >
                 <Table2 size={16} className="text-teal-400" />
                 <span>Tables</span>
-                <span className="text-[10px] text-surface-500 ml-auto">custom data</span>
+                <span className="text-xs text-surface-500 ml-auto">custom data</span>
               </button>
             )}
 
@@ -156,7 +272,7 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
               />
             ) : (
               <div>
-                <p className="text-[10px] uppercase tracking-wider text-surface-500 mb-1">
+                <p className="text-xs uppercase tracking-wider text-surface-500 mb-1">
                   Add connector
                 </p>
                 <div className="grid grid-cols-2 gap-1">
@@ -393,7 +509,7 @@ function AddConnectorForm({
 
       {isSimplefin && (
         <div className="space-y-1.5">
-          <p className="text-[10px] text-surface-500">
+          <p className="text-xs text-surface-500">
             Paste your SimpleFIN setup token, or an access URL if you already have one.
           </p>
           {simplefinStatus === "success" ? (
@@ -443,54 +559,21 @@ function AddConnectorForm({
       )}
 
       {manifest.configSchema.map((field) => (
-        <div key={field.key}>
-          <label className="text-[10px] text-surface-500 mb-0.5 block">
-            {field.label}
-          </label>
-          {field.type === "select" ? (
-            <select
-              value={String(options[field.key] ?? field.default ?? "")}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, [field.key]: e.target.value }))
-              }
-              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
-            >
-              {field.options?.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          ) : field.type === "toggle" ? (
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={Boolean(options[field.key] ?? field.default)}
-                onChange={(e) =>
-                  setOptions((o) => ({ ...o, [field.key]: e.target.checked }))
-                }
-                className="rounded"
-              />
-              <span className="text-sm text-surface-300">{field.label}</span>
-            </label>
-          ) : (
-            <input
-              type={field.type === "number" ? "number" : "text"}
-              value={String(options[field.key] ?? field.default ?? "")}
-              onChange={(e) =>
-                setOptions((o) => ({
-                  ...o,
-                  [field.key]:
-                    field.type === "number"
-                      ? Number(e.target.value)
-                      : e.target.value,
-                }))
-              }
-              placeholder={field.label}
-              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
-            />
+        <ConfigFieldRenderer
+          key={field.key}
+          field={field}
+          value={options[field.key]}
+          onChange={(v) => setOptions((o) => ({ ...o, [field.key]: v }))}
+          onLoadOptions={async (fieldKey) => {
+            if (!connector?.loadFieldOptions) return [];
+            // In the Add flow, the credential isn't persisted yet — pass the
+            // in-memory draft OAuth credential if we have one.
+            return connector.loadFieldOptions(fieldKey, oauthCredential, options);
+          }}
+          dependencyValues={Object.fromEntries(
+            (field.dependsOn ?? []).map((k) => [k, options[k]]),
           )}
-        </div>
+        />
       ))}
 
       <div className="flex gap-2 pt-1">
@@ -528,6 +611,56 @@ function EditConnectorForm({
   const manifest = connector?.manifest;
   const [name, setName] = useState(instance.displayName);
   const [options, setOptions] = useState<Record<string, unknown>>({ ...instance.options });
+  const [currentEmail, setCurrentEmail] = useState<string | null>(null);
+  const [switchStatus, setSwitchStatus] = useState<"idle" | "pending" | "error">("idle");
+  const [switchError, setSwitchError] = useState("");
+  const addToast = useToastStore((s) => s.addToast);
+
+  const isGoogleOAuth =
+    manifest?.auth.kind === "oauth2" && manifest.auth.provider === "google";
+
+  useEffect(() => {
+    if (!isGoogleOAuth) return;
+    let cancelled = false;
+    (async () => {
+      const cred = await getCredential(instance.instanceId);
+      if (!cancelled) setCurrentEmail(cred?.accountEmail ?? null);
+    })();
+    return () => { cancelled = true; };
+  }, [instance.instanceId, isGoogleOAuth]);
+
+  const handleSwitchAccount = async () => {
+    if (!isGoogleOAuth || manifest?.auth.kind !== "oauth2") return;
+    setSwitchStatus("pending");
+    setSwitchError("");
+    try {
+      const oldCred = await getCredential(instance.instanceId);
+      const newCred = await authenticateGoogle(instance.instanceId, manifest.auth.scopes);
+      await storeCredential(newCred);
+      setCurrentEmail(newCred.accountEmail ?? null);
+      setSwitchStatus("idle");
+      addToast(
+        newCred.accountEmail
+          ? `Switched to ${newCred.accountEmail}`
+          : "Account switched",
+        "success",
+      );
+      // Best-effort revoke the old token so it can't continue being used.
+      if (oldCred?.accessToken && oldCred.accessToken !== newCred.accessToken) {
+        void revokeGoogleToken(oldCred.accessToken);
+      }
+      // Trigger an immediate refetch with the new credential.
+      if (typeof chrome !== "undefined" && chrome.runtime) {
+        chrome.runtime.sendMessage({
+          type: "REFRESH_CONNECTOR",
+          instanceId: instance.instanceId,
+        });
+      }
+    } catch (e) {
+      setSwitchStatus("error");
+      setSwitchError(e instanceof Error ? e.message : "Failed to switch account");
+    }
+  };
 
   if (!manifest) return null;
 
@@ -540,44 +673,50 @@ function EditConnectorForm({
         className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
       />
 
-      {manifest.configSchema.map((field) => (
-        <div key={field.key}>
-          <label className="text-[10px] text-surface-500 mb-0.5 block">
-            {field.label}
-          </label>
-          {field.type === "select" ? (
-            <select
-              value={String(options[field.key] ?? field.default ?? "")}
-              onChange={(e) => setOptions((o) => ({ ...o, [field.key]: e.target.value }))}
-              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+      {isGoogleOAuth && (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 px-2 py-1.5 bg-surface-800 rounded-lg">
+            <UserCog size={12} className="text-surface-500 shrink-0" />
+            <p className="text-xs text-surface-400 truncate flex-1">
+              {currentEmail ?? "No account info"}
+            </p>
+            <button
+              onClick={handleSwitchAccount}
+              disabled={switchStatus === "pending"}
+              className={cn(
+                "text-xs px-2 py-0.5 rounded transition-colors cursor-pointer",
+                switchStatus === "pending"
+                  ? "text-surface-500 bg-surface-800"
+                  : "text-accent-300 hover:text-accent-200 bg-accent-500/10 hover:bg-accent-500/20",
+              )}
             >
-              {field.options?.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          ) : field.type === "toggle" ? (
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={Boolean(options[field.key] ?? field.default)}
-                onChange={(e) => setOptions((o) => ({ ...o, [field.key]: e.target.checked }))}
-                className="rounded"
-              />
-              <span className="text-sm text-surface-300">{field.label}</span>
-            </label>
-          ) : (
-            <input
-              type={field.type === "number" ? "number" : "text"}
-              value={String(options[field.key] ?? field.default ?? "")}
-              onChange={(e) => setOptions((o) => ({
-                ...o,
-                [field.key]: field.type === "number" ? Number(e.target.value) : e.target.value,
-              }))}
-              placeholder={field.label}
-              className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
-            />
+              {switchStatus === "pending" ? "…" : "Switch"}
+            </button>
+          </div>
+          {switchStatus === "error" && (
+            <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-red-400 bg-red-500/10 rounded-lg">
+              <AlertCircle size={12} />
+              {switchError}
+            </div>
           )}
         </div>
+      )}
+
+      {manifest.configSchema.map((field) => (
+        <ConfigFieldRenderer
+          key={field.key}
+          field={field}
+          value={options[field.key]}
+          onChange={(v) => setOptions((o) => ({ ...o, [field.key]: v }))}
+          onLoadOptions={async (fieldKey) => {
+            if (!connector?.loadFieldOptions) return [];
+            const cred = await getCredential(instance.instanceId);
+            return connector.loadFieldOptions(fieldKey, cred, options);
+          }}
+          dependencyValues={Object.fromEntries(
+            (field.dependsOn ?? []).map((k) => [k, options[k]]),
+          )}
+        />
       ))}
 
       <div className="flex gap-2 pt-1">

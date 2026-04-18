@@ -100,7 +100,7 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
                 label={{
                   value: t.label,
                   fill: t.color,
-                  fontSize: 10,
+                  fontSize: 12,
                   position: "insideTopRight",
                 }}
               />

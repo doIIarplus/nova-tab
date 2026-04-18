@@ -120,7 +120,7 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
 
         <div className="space-y-3">
           <div>
-            <label className="text-[10px] text-surface-500 mb-1 block">Name</label>
+            <label className="text-xs text-surface-500 mb-1 block">Name</label>
             <input
               type="text"
               value={name}
@@ -133,7 +133,7 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
 
           {saveMode === "derived" && (
             <div>
-              <label className="text-[10px] text-surface-500 mb-1 block">Description (optional)</label>
+              <label className="text-xs text-surface-500 mb-1 block">Description (optional)</label>
               <input
                 type="text"
                 value={description}
@@ -147,7 +147,7 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
           {saveMode === "widget" && (
             <>
               <div>
-                <label className="text-[10px] text-surface-500 mb-1 block">Display Type</label>
+                <label className="text-xs text-surface-500 mb-1 block">Display Type</label>
                 <select
                   value={displayType}
                   onChange={(e) => setDisplayType(e.target.value)}
@@ -159,7 +159,7 @@ export function SaveQueryDialog({ onClose, sources, pipeline, sql, mode, result 
                 </select>
               </div>
               <div>
-                <label className="text-[10px] text-surface-500 mb-1 block">Page</label>
+                <label className="text-xs text-surface-500 mb-1 block">Page</label>
                 <select
                   value={pageId}
                   onChange={(e) => setPageId(e.target.value)}

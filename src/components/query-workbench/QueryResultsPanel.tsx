@@ -116,7 +116,7 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "flex items-center gap-1 px-2 py-1 text-[10px] rounded-md transition-colors cursor-pointer",
+              "flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
               activeTab === tab.id
                 ? "bg-surface-800 text-surface-200"
                 : "text-surface-500 hover:text-surface-300 hover:bg-surface-800/50",
@@ -128,7 +128,7 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
           </button>
         ))}
         {durationMs !== null && (
-          <span className="ml-auto text-[10px] text-surface-600">
+          <span className="ml-auto text-xs text-surface-600">
             {data.rows.length.toLocaleString()} rows &middot; {durationMs}ms
           </span>
         )}

@@ -101,7 +101,7 @@ function CalendarPicker({
       {/* Day labels */}
       <div className="grid grid-cols-7 gap-0">
         {DAYS.map((d) => (
-          <div key={d} className="text-[10px] text-surface-500 font-medium text-center py-1">
+          <div key={d} className="text-xs text-surface-500 font-medium text-center py-1">
             {d}
           </div>
         ))}
@@ -136,7 +136,7 @@ function CalendarPicker({
         <button
           type="button"
           onClick={() => onChange(today)}
-          className="text-[10px] text-accent-400 hover:text-accent-300 transition-colors cursor-pointer px-2 py-0.5 rounded hover:bg-surface-700/30"
+          className="text-xs text-accent-400 hover:text-accent-300 transition-colors cursor-pointer px-2 py-0.5 rounded hover:bg-surface-700/30"
         >
           Today
         </button>

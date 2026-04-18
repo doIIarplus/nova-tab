@@ -72,7 +72,7 @@ export function PageTemplatePicker({ onClose }: PageTemplatePickerProps) {
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-surface-200">{template.name}</div>
-                <div className="text-[11px] text-surface-500 leading-snug mt-0.5">
+                <div className="text-xs text-surface-500 leading-snug mt-0.5">
                   {template.description}
                 </div>
               </div>
