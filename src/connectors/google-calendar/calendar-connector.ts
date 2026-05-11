@@ -20,6 +20,7 @@ export class CalendarConnector extends BaseConnector {
     configSchema: [
       { key: "calendarId", label: "Calendar ID", type: "text", default: "primary" },
       { key: "daysAhead", label: "Days Ahead", type: "number", default: 7 },
+      { key: "daysBack", label: "Days Back", type: "number", default: 0 },
       { key: "maxResults", label: "Max Results", type: "number", default: 50 },
     ],
     provides: ["event"],
@@ -45,15 +46,17 @@ export class CalendarConnector extends BaseConnector {
   ): Promise<FetchResult> {
     const calendarId = (options.calendarId as string) ?? "primary";
     const daysAhead = (options.daysAhead as number) ?? 7;
+    const daysBack = (options.daysBack as number) ?? 0;
     const maxResults = (options.maxResults as number) ?? 50;
 
     const now = new Date();
+    const past = new Date(now.getTime() - Math.max(0, daysBack) * 86400000);
     const future = new Date(now.getTime() + daysAhead * 86400000);
 
     try {
       const url =
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events` +
-        `?timeMin=${now.toISOString()}&timeMax=${future.toISOString()}` +
+        `?timeMin=${past.toISOString()}&timeMax=${future.toISOString()}` +
         `&singleEvents=true&orderBy=startTime&maxResults=${maxResults}`;
 
       const res = await fetch(url, {

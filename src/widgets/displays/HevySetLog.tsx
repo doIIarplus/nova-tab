@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Dumbbell, Trophy } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import { formatDurationShort } from "./health-helpers.js";
+import { setTypeTone, formatDate } from "./hevy-shared.js";
 
 /**
  * Nested set-log view for Hevy workouts. Expects rows from the Hevy connector
@@ -338,22 +339,3 @@ function SummaryCell({
   );
 }
 
-function setTypeTone(type: string): { row: string; label: string } {
-  switch (type) {
-    case "warmup":
-      return { row: "bg-surface-800/30", label: "text-surface-500" };
-    case "failure":
-      return { row: "bg-red-900/20", label: "text-red-400" };
-    case "dropset":
-      return { row: "bg-amber-900/20", label: "text-amber-400" };
-    default:
-      return { row: "hover:bg-surface-800/40", label: "text-surface-500" };
-  }
-}
-
-function formatDate(iso: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-}

@@ -706,6 +706,350 @@ function DisplaySettings({
         <StockDisplaySettings options={options} onChange={onChange} />
       );
 
+    case "apple-health-ring":
+      return (
+        <>
+          <Field label="Move goal (kcal)">
+            <input type="number" min={50} step={50} value={Number(options.moveGoal ?? 500)} onChange={(e) => onChange("moveGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Exercise goal (min)">
+            <input type="number" min={1} value={Number(options.exerciseGoal ?? 30)} onChange={(e) => onChange("exerciseGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Stand goal (hours)">
+            <input type="number" min={1} max={24} value={Number(options.standGoal ?? 8)} onChange={(e) => onChange("standGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <ColorField label="Move ring color" value={options.moveColor as string | undefined} fallback="#fa114f" onChange={(v) => onChange("moveColor", v)} />
+          <ColorField label="Exercise ring color" value={options.exerciseColor as string | undefined} fallback="#a2f70e" onChange={(v) => onChange("exerciseColor", v)} />
+          <ColorField label="Stand ring color" value={options.standColor as string | undefined} fallback="#1ad6e0" onChange={(v) => onChange("standColor", v)} />
+          <Field label="Move metric name">
+            <input value={String(options.moveMetric ?? "active_energy")} onChange={(e) => onChange("moveMetric", e.target.value)} className="input" />
+          </Field>
+          <Field label="Exercise metric name">
+            <input value={String(options.exerciseMetric ?? "apple_exercise_time")} onChange={(e) => onChange("exerciseMetric", e.target.value)} className="input" />
+          </Field>
+          <Field label="Stand metric name">
+            <input value={String(options.standMetric ?? "apple_stand_hour")} onChange={(e) => onChange("standMetric", e.target.value)} className="input" />
+          </Field>
+        </>
+      );
+
+    case "apple-health-hr-zones":
+      return (
+        <>
+          <Field label="Age">
+            <input type="number" min={10} max={120} value={Number(options.age ?? 30)} onChange={(e) => onChange("age", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Max HR override (bpm, 0 = auto from age)">
+            <input type="number" min={0} max={250} value={Number(options.maxHR ?? 0)} onChange={(e) => onChange("maxHR", Number(e.target.value))} className="input" />
+          </Field>
+        </>
+      );
+
+    case "apple-health-body-comp":
+      return (
+        <>
+          <Field label="Weight unit">
+            <select value={String(options.weightUnit ?? "lb")} onChange={(e) => onChange("weightUnit", e.target.value)} className="input">
+              <option value="lb">Pounds (lb)</option>
+              <option value="kg">Kilograms (kg)</option>
+            </select>
+          </Field>
+          <Field label="Weight goal (optional)">
+            <input type="number" step="0.1" value={options.weightGoal != null ? Number(options.weightGoal) : ""} onChange={(e) => onChange("weightGoal", e.target.value === "" ? undefined : Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Body-fat goal % (optional)">
+            <input type="number" step="0.1" min={0} max={60} value={options.bodyFatGoal != null ? Number(options.bodyFatGoal) : ""} onChange={(e) => onChange("bodyFatGoal", e.target.value === "" ? undefined : Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="BMI goal (optional)">
+            <input type="number" step="0.1" min={10} max={60} value={options.bmiGoal != null ? Number(options.bmiGoal) : ""} onChange={(e) => onChange("bmiGoal", e.target.value === "" ? undefined : Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Trend window (days)">
+            <input type="number" min={7} max={730} value={Number(options.chartDays ?? 90)} onChange={(e) => onChange("chartDays", Number(e.target.value))} className="input" />
+          </Field>
+          <ColorField label="Weight color" value={options.weightColor as string | undefined} fallback="#3b82f6" onChange={(v) => onChange("weightColor", v)} />
+          <ColorField label="Body-fat color" value={options.bodyFatColor as string | undefined} fallback="#f59e0b" onChange={(v) => onChange("bodyFatColor", v)} />
+          <ColorField label="BMI color" value={options.bmiColor as string | undefined} fallback="#8b5cf6" onChange={(v) => onChange("bmiColor", v)} />
+          <Field label="Weight metric name">
+            <input value={String(options.weightMetric ?? "weight_body_mass")} onChange={(e) => onChange("weightMetric", e.target.value)} className="input" />
+          </Field>
+          <Field label="Body-fat metric name">
+            <input value={String(options.bodyFatMetric ?? "body_fat_percentage")} onChange={(e) => onChange("bodyFatMetric", e.target.value)} className="input" />
+          </Field>
+          <Field label="BMI metric name">
+            <input value={String(options.bmiMetric ?? "body_mass_index")} onChange={(e) => onChange("bmiMetric", e.target.value)} className="input" />
+          </Field>
+        </>
+      );
+
+    case "workout-calendar-heatmap":
+      return (
+        <>
+          <Field label="Weeks to display">
+            <input type="number" min={4} max={104} value={Number(options.weeks ?? 26)} onChange={(e) => onChange("weeks", Number(e.target.value))} className="input" />
+          </Field>
+          <ColorField label="Cell color" value={options.color as string | undefined} fallback="#22c55e" onChange={(v) => onChange("color", v)} />
+          <FieldSelect label="Date field" value={String(options.dateField ?? "date")} fields={dateFields.length ? dateFields : fieldNames} onChange={(v) => onChange("dateField", v)} />
+          <FieldSelect label="Intensity field (optional)" value={String(options.intensityField ?? "")} fields={numericFields.length ? numericFields : fieldNames} optional onChange={(v) => onChange("intensityField", v || undefined)} />
+        </>
+      );
+
+    case "hevy-pr-tracker":
+      return (
+        <>
+          <Field label="Top exercises to show">
+            <input type="number" min={1} max={30} value={Number(options.topN ?? 8)} onChange={(e) => onChange("topN", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label='"Recent PR" window (days)'>
+            <input type="number" min={1} max={365} value={Number(options.recentDays ?? 30)} onChange={(e) => onChange("recentDays", Number(e.target.value))} className="input" />
+          </Field>
+        </>
+      );
+
+    case "hevy-pr-timeline":
+      return (
+        <>
+          <Field label="Window (days)">
+            <input type="number" min={7} max={3650} value={Number(options.windowDays ?? 365)} onChange={(e) => onChange("windowDays", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="PR types to show">
+            <div className="space-y-1">
+              {[
+                { value: "1rm", label: "1RM (estimated)" },
+                { value: "volume", label: "Set volume" },
+                { value: "reps", label: "Rep PRs" },
+              ].map((t) => {
+                const current = Array.isArray(options.prTypes) && (options.prTypes as string[]).length > 0
+                  ? (options.prTypes as string[])
+                  : ["1rm", "volume", "reps"];
+                const checked = current.includes(t.value);
+                return (
+                  <label key={t.value} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        let next = [...current];
+                        if (e.target.checked) {
+                          if (!next.includes(t.value)) next.push(t.value);
+                        } else {
+                          next = next.filter((v) => v !== t.value);
+                        }
+                        onChange("prTypes", next);
+                      }}
+                    />
+                    <span className="text-xs text-surface-300">{t.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </Field>
+        </>
+      );
+
+    case "hevy-split-frequency":
+      return (
+        <>
+          <Field label="Weeks in trend">
+            <input type="number" min={1} max={52} value={Number(options.weeksToTrend ?? 4)} onChange={(e) => onChange("weeksToTrend", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-streak":
+      return (
+        <>
+          <Field label="Weekly workout goal">
+            <input type="number" min={1} max={14} value={Number(options.weeklyGoal ?? 3)} onChange={(e) => onChange("weeklyGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-weekly-volume":
+      return (
+        <>
+          <Field label="Weeks to show">
+            <input type="number" min={2} max={104} value={Number(options.weeks ?? 12)} onChange={(e) => onChange("weeks", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Metric">
+            <select value={String(options.metric ?? "volume")} onChange={(e) => onChange("metric", e.target.value)} className="input">
+              <option value="volume">Volume (reps × weight)</option>
+              <option value="sets">Sets</option>
+              <option value="workouts">Workouts</option>
+              <option value="duration">Duration (min)</option>
+            </select>
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-last-workout":
+      return (
+        <Field label="Top-set metric">
+          <select value={String(options.topSetMetric ?? "e1rm")} onChange={(e) => onChange("topSetMetric", e.target.value)} className="input">
+            <option value="e1rm">Estimated 1RM</option>
+            <option value="volume">Set volume</option>
+            <option value="weight">Heaviest weight</option>
+          </select>
+        </Field>
+      );
+
+    case "hevy-1rm-trend":
+      return (
+        <>
+          <Field label="Exercise name">
+            <input value={String(options.exercise ?? "")} onChange={(e) => onChange("exercise", e.target.value)} placeholder="e.g. Bench Press (Barbell)" className="input" />
+          </Field>
+          <Field label="Window (days)">
+            <input type="number" min={7} max={3650} value={Number(options.windowDays ?? 180)} onChange={(e) => onChange("windowDays", Number(e.target.value))} className="input" />
+          </Field>
+          <Toggle label="Show rolling average" checked={options.showRollingAvg !== false} onChange={(v) => onChange("showRollingAvg", v)} />
+        </>
+      );
+
+    case "hevy-time-heatmap":
+      return (
+        <>
+          <Field label="Window (days)">
+            <input type="number" min={7} max={730} value={Number(options.windowDays ?? 90)} onChange={(e) => onChange("windowDays", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+          <ColorField label="Cell color" value={options.cellColor as string | undefined} fallback="#22c55e" onChange={(v) => onChange("cellColor", v)} />
+        </>
+      );
+
+    case "hevy-plateau-flags":
+      return (
+        <>
+          <Field label="Stale threshold (weeks)">
+            <input type="number" min={1} max={52} value={Number(options.staleWeeks ?? 6)} onChange={(e) => onChange("staleWeeks", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Minimum sessions in window">
+            <input type="number" min={1} max={50} value={Number(options.minSessions ?? 3)} onChange={(e) => onChange("minSessions", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Window (days)">
+            <input type="number" min={14} max={730} value={Number(options.windowDays ?? 120)} onChange={(e) => onChange("windowDays", Number(e.target.value))} className="input" />
+          </Field>
+        </>
+      );
+
+    case "hevy-muscle-balance":
+      return (
+        <>
+          <Field label="Weeks of history">
+            <input type="number" min={2} max={52} value={Number(options.weeks ?? 8)} onChange={(e) => onChange("weeks", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Volume metric">
+            <select value={String(options.volumeMetric ?? "tonnage")} onChange={(e) => onChange("volumeMetric", e.target.value)} className="input">
+              <option value="tonnage">Tonnage (reps × weight)</option>
+              <option value="sets">Sets</option>
+            </select>
+          </Field>
+          <Field label="Secondary-muscle credit (0–1)">
+            <input type="number" step="0.05" min={0} max={1} value={Number(options.secondaryCredit ?? 0.5)} onChange={(e) => onChange("secondaryCredit", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-weekly-recap":
+      return (
+        <>
+          <Field label="Compare against">
+            <select value={String(options.compareTo ?? "prev-week")} onChange={(e) => onChange("compareTo", e.target.value)} className="input">
+              <option value="prev-week">Previous week</option>
+              <option value="4wk-avg">4-week average</option>
+              <option value="12wk-avg">12-week average</option>
+            </select>
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-set-quality":
+      return (
+        <Field label="Window (days)">
+          <input type="number" min={7} max={365} value={Number(options.windowDays ?? 30)} onChange={(e) => onChange("windowDays", Number(e.target.value))} className="input" />
+        </Field>
+      );
+
+    case "hevy-volume-goal":
+      return (
+        <>
+          <Field label="Weekly volume goal">
+            <input type="number" min={1000} step={500} value={Number(options.volumeGoal ?? 20000)} onChange={(e) => onChange("volumeGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Weekly workouts goal">
+            <input type="number" min={1} max={14} value={Number(options.workoutsGoal ?? 3)} onChange={(e) => onChange("workoutsGoal", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
+    case "hevy-muscle-map":
+      return (
+        <>
+          <Field label="View">
+            <select value={String(options.view ?? "both")} onChange={(e) => onChange("view", e.target.value)} className="input">
+              <option value="both">Front + back</option>
+              <option value="front">Front only</option>
+              <option value="back">Back only</option>
+            </select>
+          </Field>
+          <Field label="Metric">
+            <select value={String(options.metric ?? "volume")} onChange={(e) => onChange("metric", e.target.value)} className="input">
+              <option value="volume">Volume (reps × weight)</option>
+              <option value="sets">Sets</option>
+            </select>
+          </Field>
+          <Field label="Secondary-muscle credit (0–1)">
+            <input type="number" step="0.05" min={0} max={1} value={Number(options.secondaryCredit ?? 0.5)} onChange={(e) => onChange("secondaryCredit", Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Week starts on">
+            <select value={Number(options.weekStartsOn ?? 1)} onChange={(e) => onChange("weekStartsOn", Number(e.target.value))} className="input">
+              <option value={0}>Sunday</option>
+              <option value={1}>Monday</option>
+            </select>
+          </Field>
+        </>
+      );
+
     default:
       return (
         <GenericDisplayOptions options={options} onChange={onChange} />

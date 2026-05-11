@@ -70,6 +70,15 @@ export const usePageStore = create<PageStore>()(
         // No transform needed — existing pages without lockType work as-is
         return persisted;
       },
+      // Always boot on the home page (or first available page if home was
+      // deleted). Per-tab navigation away from home is intentional but not
+      // sticky across new-tab opens.
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as PageStore) };
+        const home = merged.pages.find((p) => p.id === "home");
+        merged.currentPageId = home?.id ?? merged.pages[0]?.id ?? "home";
+        return merged;
+      },
     },
   ),
 );

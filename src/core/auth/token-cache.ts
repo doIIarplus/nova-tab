@@ -16,8 +16,13 @@ export async function storeCredential(
 ): Promise<void> {
   const storage = getStorage();
   const key = CRED_PREFIX + credential.connectorInstanceId;
-  const value = await encryptValue(JSON.stringify(credential));
-  await storage.set({ [key]: value });
+  const encrypted = await encryptValue(JSON.stringify(credential));
+  // encryptValue returns a plain string when no vault is configured. Storing
+  // that string would break getCredential (which casts it to StoredCredential
+  // without parsing, leaving accessToken === undefined). Store the original
+  // object instead — matches the legacy "unencrypted object" branch on read.
+  const toStore = typeof encrypted === "string" ? credential : encrypted;
+  await storage.set({ [key]: toStore });
 }
 
 export async function getCredential(
@@ -34,6 +39,11 @@ export async function getCredential(
     const plaintext = await decryptValue(raw);
     if (!plaintext) return null; // Vault locked
     try { return JSON.parse(plaintext) as StoredCredential; } catch { return null; }
+  }
+
+  // Legacy unencrypted *string* (older buggy writes stored JSON.stringify(cred))
+  if (typeof raw === "string") {
+    try { return JSON.parse(raw) as StoredCredential; } catch { return null; }
   }
 
   // Legacy unencrypted object

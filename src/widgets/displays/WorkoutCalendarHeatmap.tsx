@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { isoDay, alphaColor, computeWorkoutStreak } from "./hevy-shared.js";
 
 /**
  * GitHub contributions-style workout heatmap. One cell per day, colored by
@@ -105,7 +106,7 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
 
   const totalWorkouts = [...byDay.values()].reduce((a, c) => a + c.count, 0);
   const activeDays = byDay.size;
-  const streak = computeCurrentStreak(byDay);
+  const streak = computeWorkoutStreak(new Set(byDay.keys()));
 
   // Month labels: for each week column, if its first day's month differs from
   // the prior column's, we label that column. Empty string otherwise. This
@@ -232,41 +233,3 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-function isoDay(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function alphaColor(hex: string, alpha: number): string {
-  // hex expected to be "#rrggbb"
-  const h = hex.replace("#", "");
-  if (h.length !== 6) return hex;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function computeCurrentStreak(byDay: Map<string, { count: number; intensity: number }>): number {
-  let streak = 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const cursor = new Date(today);
-  for (let i = 0; i < 365; i++) {
-    const key = isoDay(cursor);
-    if (byDay.has(key)) {
-      streak += 1;
-      cursor.setDate(cursor.getDate() - 1);
-    } else {
-      // Allow today to be a rest day — start counting from yesterday
-      if (i === 0) {
-        cursor.setDate(cursor.getDate() - 1);
-        continue;
-      }
-      break;
-    }
-  }
-  return streak;
-}

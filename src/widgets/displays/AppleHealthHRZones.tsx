@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Dumbbell, Sun } from "lucide-react";
+import { useMemo, useState, useEffect } from "react";
+import { Dumbbell, Sun, ChevronLeft, ChevronRight } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { formatDurationShort } from "./health-helpers.js";
 import { cn } from "@/lib/cn.js";
@@ -32,6 +32,36 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
   const maxHROverride = Number(options.maxHR ?? 0) || 0;
   const maxHR = maxHROverride > 0 ? maxHROverride : 220 - age;
 
+  // Enumerate all days that have HR data (from workouts or daily heart_rate
+  // metric), so prev/next navigation can step through them.
+  const availableDays = useMemo<string[]>(() => {
+    if (!data || data.rows.length === 0) return [];
+    const days = new Set<string>();
+    for (const r of data.rows) {
+      const kind = r.kind;
+      const isWS = kind === undefined || kind === "workout-sample";
+      const isMetric = kind === undefined || kind === "metric";
+      if (isWS && (r.series === undefined || r.series === "heartRateData")) {
+        const d = String(r.date ?? "").slice(0, 10);
+        if (d) days.add(d);
+        continue;
+      }
+      if (isMetric && (r.name === undefined || r.name === "heart_rate")) {
+        const d = String(r.date ?? "").slice(0, 10);
+        if (d) days.add(d);
+      }
+    }
+    return [...days].sort();
+  }, [data]);
+
+  const [selectedDate, setSelectedDate] = useState<string>("");
+
+  useEffect(() => {
+    if (availableDays.length > 0 && !availableDays.includes(selectedDate)) {
+      setSelectedDate(availableDays[availableDays.length - 1]!);
+    }
+  }, [availableDays, selectedDate]);
+
   const zones = useMemo(() => {
     const empty = {
       seconds: [0, 0, 0, 0, 0],
@@ -41,14 +71,14 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
       avg: 0,
       peak: 0,
     };
-    if (!data || data.rows.length === 0) return empty;
+    if (!data || data.rows.length === 0 || !selectedDate) return empty;
 
     // ── Pass 1: per-workout samples (preferred) ──
-    const wsSamples = data.rows.filter(
-      (r) =>
-        (r.kind === undefined || r.kind === "workout-sample") &&
-        (r.series === undefined || r.series === "heartRateData"),
-    );
+    const wsSamples = data.rows.filter((r) => {
+      if (r.kind !== undefined && r.kind !== "workout-sample") return false;
+      if (r.series !== undefined && r.series !== "heartRateData") return false;
+      return String(r.date ?? "").slice(0, 10) === selectedDate;
+    });
 
     if (wsSamples.length > 0) {
       let bestId = "";
@@ -76,47 +106,39 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
     }
 
     // ── Pass 2: heart_rate metric rows (fallback) ──
-    const hrMetric = data.rows.filter(
-      (r) =>
-        (r.kind === undefined || r.kind === "metric") &&
-        (r.name === undefined || r.name === "heart_rate"),
-    );
+    const hrMetric = data.rows.filter((r) => {
+      if (r.kind !== undefined && r.kind !== "metric") return false;
+      if (r.name !== undefined && r.name !== "heart_rate") return false;
+      return String(r.date ?? "").slice(0, 10) === selectedDate;
+    });
 
     if (hrMetric.length > 0) {
-      let latestDay = "";
-      for (const r of hrMetric) {
-        const d = String(r.date ?? "").slice(0, 10);
-        if (d && d > latestDay) latestDay = d;
-      }
-      if (latestDay) {
-        const matching = hrMetric.filter(
-          (r) => String(r.date ?? "").slice(0, 10) === latestDay,
-        );
-        // Daily metric samples are sparse (usually ~5-15 min apart). Compute
-        // the median gap between timestamps and apportion that duration to
-        // each sample's zone so minutes-per-zone is realistic.
-        const gap = medianGapSeconds(matching);
-        const z = classifyWithTime(matching, maxHR, gap);
-        if (z.totalSeconds > 0) {
-          return {
-            ...z,
-            label: formatDayLabel(latestDay),
-            source: "daily" as const,
-          };
-        }
+      const gap = medianGapSeconds(hrMetric);
+      const z = classifyWithTime(hrMetric, maxHR, gap);
+      if (z.totalSeconds > 0) {
+        return {
+          ...z,
+          label: formatDayLabel(selectedDate),
+          source: "daily" as const,
+        };
       }
     }
 
     return empty;
-  }, [data, maxHR]);
+  }, [data, maxHR, selectedDate]);
 
-  if (!data || zones.totalSeconds === 0) {
+  if (!data || availableDays.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
         No HR data — bind Apple Health with the heart_rate metric (or enable per-second workout samples for richer zones)
       </div>
     );
   }
+
+  const idx = availableDays.indexOf(selectedDate);
+  const safeIdx = idx >= 0 ? idx : availableDays.length - 1;
+  const canPrev = safeIdx > 0;
+  const canNext = safeIdx < availableDays.length - 1;
 
   // Donut sizing
   const size = Math.min(dimensions.width - 20, dimensions.height - 180, 180);
@@ -143,25 +165,54 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
 
   return (
     <div className="h-full flex flex-col items-center gap-3 overflow-hidden">
-      <div className="flex items-center gap-2 text-sm text-surface-200 font-medium flex-shrink-0 truncate max-w-full px-2">
-        {isWorkout ? (
-          <Dumbbell size={16} className="text-accent-400 flex-shrink-0" />
-        ) : (
-          <Sun size={16} className="text-amber-400 flex-shrink-0" />
-        )}
-        <span className="truncate">{zones.label}</span>
-        <span
-          className={cn(
-            "text-xs px-1.5 py-0.5 rounded-md font-semibold",
-            isWorkout
-              ? "bg-accent-900/40 text-accent-300"
-              : "bg-amber-900/40 text-amber-300",
-          )}
+      <div className="w-full flex items-center justify-between flex-shrink-0">
+        <button
+          type="button"
+          onClick={() => canPrev && setSelectedDate(availableDays[safeIdx - 1]!)}
+          disabled={!canPrev}
+          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
-          {isWorkout ? "Workout" : "All-day"}
-        </span>
+          <ChevronLeft size={20} />
+        </button>
+        <div className="flex items-center gap-2 text-sm text-surface-200 font-medium min-w-0 flex-1 justify-center truncate px-1">
+          {zones.totalSeconds > 0 ? (
+            <>
+              {isWorkout ? (
+                <Dumbbell size={16} className="text-accent-400 flex-shrink-0" />
+              ) : (
+                <Sun size={16} className="text-amber-400 flex-shrink-0" />
+              )}
+              <span className="truncate">{zones.label}</span>
+              <span
+                className={cn(
+                  "text-xs px-1.5 py-0.5 rounded-md font-semibold flex-shrink-0",
+                  isWorkout
+                    ? "bg-accent-900/40 text-accent-300"
+                    : "bg-amber-900/40 text-amber-300",
+                )}
+              >
+                {isWorkout ? "Workout" : "All-day"}
+              </span>
+            </>
+          ) : (
+            <span className="truncate">{formatDayLabel(selectedDate)}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => canNext && setSelectedDate(availableDays[safeIdx + 1]!)}
+          disabled={!canNext}
+          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          <ChevronRight size={20} />
+        </button>
       </div>
 
+      {zones.totalSeconds === 0 ? (
+        <div className="flex-1 flex items-center justify-center text-surface-500 text-base text-center px-2">
+          No HR samples for {formatDayLabel(selectedDate)}
+        </div>
+      ) : (<>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
           <circle
@@ -240,6 +291,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { format, startOfWeek, addDays, isSameDay, isToday as checkIsToday } from "date-fns";
 import {
-  ChevronUp, ChevronDown, X, MapPin, Clock, User, Video, ExternalLink, FileText,
+  ChevronUp, ChevronDown, ChevronLeft, ChevronRight, X, MapPin, Clock, User, Video, ExternalLink, FileText,
   Plus, CalendarPlus, ListChecks,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
@@ -55,10 +55,12 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
   const defaultWeekStart = (options.weekStartsOn as number) ?? 0;
 
   const [daysToShow, setDaysToShow] = useState(defaultDays);
+  const [weekOffset, setWeekOffset] = useState(0);
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null);
 
   const today = new Date();
-  const weekStart = startOfWeek(today, { weekStartsOn: defaultWeekStart as 0 | 1 });
+  const baseWeekStart = startOfWeek(today, { weekStartsOn: defaultWeekStart as 0 | 1 });
+  const weekStart = addDays(baseWeekStart, weekOffset * 7);
   const days = daysToShow === 5
     ? (() => {
         // Mon-Fri: skip to Monday
@@ -66,6 +68,15 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
         return Array.from({ length: 5 }, (_, i) => addDays(mon, i));
       })()
     : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const rangeLabel = (() => {
+    const first = days[0]!;
+    const last = days[days.length - 1]!;
+    const sameMonth = first.getMonth() === last.getMonth();
+    const sameYear = first.getFullYear() === last.getFullYear();
+    if (sameMonth) return `${format(first, "MMM d")} – ${format(last, "d, yyyy")}`;
+    if (sameYear) return `${format(first, "MMM d")} – ${format(last, "MMM d, yyyy")}`;
+    return `${format(first, "MMM d, yyyy")} – ${format(last, "MMM d, yyyy")}`;
+  })();
 
   const events: CalEvent[] = (data?.rows ?? []).map((row) => {
     const raw = row[dateField] ? String(row[dateField]) : "";
@@ -105,6 +116,41 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
 
   return (
     <div className="h-full flex flex-col overflow-hidden relative group/cal">
+      {/* Week navigator */}
+      <div className="flex items-center justify-between gap-2 px-2 py-1 shrink-0">
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={() => setWeekOffset((o) => o - 1)}
+            aria-label="Previous week"
+            className="p-1 rounded hover:bg-surface-800/60 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <button
+            onClick={() => setWeekOffset(0)}
+            disabled={weekOffset === 0}
+            className={cn(
+              "px-2 py-0.5 rounded text-xs font-medium transition-colors",
+              weekOffset === 0
+                ? "text-surface-600"
+                : "text-accent-300 hover:bg-surface-800/60 cursor-pointer",
+            )}
+          >
+            Today
+          </button>
+          <button
+            onClick={() => setWeekOffset((o) => o + 1)}
+            aria-label="Next week"
+            className="p-1 rounded hover:bg-surface-800/60 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+          >
+            <ChevronRight size={14} />
+          </button>
+        </div>
+        <div className="text-xs font-medium text-surface-300 tabular-nums">
+          {rangeLabel}
+        </div>
+      </div>
+
       {/* Header row: day labels + 5/7 toggle */}
       <div className="grid shrink-0" style={{ gridTemplateColumns: `${sz.gutterW}px repeat(${dayCount}, 1fr)` }}>
         {/* Gutter: 5/7 toggle */}
@@ -269,8 +315,8 @@ export function CalendarView({ data, options }: WidgetRenderProps) {
             );
           })}
 
-          {/* Now indicator */}
-          {(() => {
+          {/* Now indicator (only on the current week) */}
+          {weekOffset === 0 && (() => {
             const nowMin = today.getHours() * 60 + today.getMinutes();
             const gridTotalMin = (HOUR_END - HOUR_START) * 60;
             const topPx = ((nowMin - HOUR_START * 60) / gridTotalMin) * totalGridHeight;

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
-import { Search, Settings, Menu, X, ClipboardPaste, BookOpen, Upload } from "lucide-react";
+import { Search, Settings, Menu, X, ClipboardPaste, BookOpen, Upload, RefreshCw } from "lucide-react";
 import { VaultGate } from "@/components/VaultGate.js";
 import { GridContainer } from "@/grid/GridContainer.js";
 import { WidgetPicker } from "@/components/WidgetPicker.js";
@@ -7,7 +7,9 @@ import { GridConfigPanel } from "@/grid/GridConfigPanel.js";
 import { ConnectorManager } from "@/components/ConnectorManager.js";
 import { ThemeToggle } from "@/components/ThemeToggle.js";
 import { PageTabs } from "@/components/PageTabs.js";
+import { AuthWarningBar } from "@/components/AuthWarningBar.js";
 import { ToastContainer } from "@/components/ui/ToastContainer.js";
+import { useToastStore } from "@/stores/toast-store.js";
 import { QueryWorkbench } from "@/components/query-workbench/QueryWorkbench.js";
 import { GlobalSettings } from "@/components/GlobalSettings.js";
 import { WidgetDocsModal } from "@/components/WidgetDocsModal.js";
@@ -175,8 +177,41 @@ export default function App() {
     }
   }, [hydrated]);
 
+  // Retry any errored connectors on tab open. Alarm-based fetches don't fire
+  // when a tab opens, so without this a stale AUTH_EXPIRED state from the
+  // last alarm tick would keep showing "signed out" even though the stored
+  // refresh token can mint a fresh access token.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (typeof chrome === "undefined" || !chrome.runtime) return;
+    chrome.runtime.sendMessage({ type: "RETRY_ERRORED" });
+  }, [hydrated]);
+
   const [menuOpen, setMenuOpen] = useState(false);
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const addToast = useToastStore((s) => s.addToast);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const handleRefreshAll = () => {
+    if (refreshingAll) return;
+    if (typeof chrome === "undefined" || !chrome.runtime) return;
+    setRefreshingAll(true);
+    chrome.runtime.sendMessage(
+      { type: "REFRESH_ALL" },
+      (response: { ok: boolean; count?: number } | undefined) => {
+        setRefreshingAll(false);
+        setMenuOpen(false);
+        if (response?.ok) {
+          addToast(
+            `Refreshed ${response.count ?? 0} connector${response.count === 1 ? "" : "s"}`,
+            "success",
+          );
+        } else {
+          addToast("Refresh failed", "error");
+        }
+      },
+    );
+  };
 
   // Ctrl+V to paste copied widget
   useEffect(() => {
@@ -228,6 +263,7 @@ export default function App() {
 
       {/* Grid */}
       <div className="relative z-10 min-h-screen p-2 pb-20">
+        <AuthWarningBar />
         <GridContainer />
       </div>
 
@@ -252,6 +288,15 @@ export default function App() {
             )}
             <div className="h-px bg-surface-700/50 my-0.5" />
             <ConnectorManager onOpenTables={() => { setShowTables(true); setMenuOpen(false); }} />
+            <button
+              onClick={handleRefreshAll}
+              disabled={refreshingAll}
+              aria-label="Refresh all data"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-50 transition-colors cursor-pointer w-full text-left"
+            >
+              <RefreshCw size={16} className={refreshingAll ? "animate-spin" : ""} />
+              <span>{refreshingAll ? "Refreshing…" : "Refresh All"}</span>
+            </button>
             <div className="h-px bg-surface-700/50 my-0.5" />
             <button
               onClick={() => { setShowWorkbench(true); setMenuOpen(false); }}

@@ -44,6 +44,19 @@ import { HealthSummary } from "@/widgets/displays/HealthSummary.js";
 import { WorkoutCalendarHeatmap } from "@/widgets/displays/WorkoutCalendarHeatmap.js";
 import { HevySetLog } from "@/widgets/displays/HevySetLog.js";
 import { HevyPRTracker } from "@/widgets/displays/HevyPRTracker.js";
+import { HevyWeeklyRecap } from "@/widgets/displays/HevyWeeklyRecap.js";
+import { HevySplitFrequency } from "@/widgets/displays/HevySplitFrequency.js";
+import { HevyWeeklyVolume } from "@/widgets/displays/HevyWeeklyVolume.js";
+import { HevyExercise1RMTrend } from "@/widgets/displays/HevyExercise1RMTrend.js";
+import { HevyLastWorkout } from "@/widgets/displays/HevyLastWorkout.js";
+import { HevyStreak } from "@/widgets/displays/HevyStreak.js";
+import { HevyMuscleBalance } from "@/widgets/displays/HevyMuscleBalance.js";
+import { HevyPRTimeline } from "@/widgets/displays/HevyPRTimeline.js";
+import { HevyPlateauFlags } from "@/widgets/displays/HevyPlateauFlags.js";
+import { HevyTimeHeatmap } from "@/widgets/displays/HevyTimeHeatmap.js";
+import { HevySetQuality } from "@/widgets/displays/HevySetQuality.js";
+import { HevyVolumeGoal } from "@/widgets/displays/HevyVolumeGoal.js";
+import { HevyMuscleMap } from "@/widgets/displays/HevyMuscleMap.js";
 
 type StaticWidgetComponent = React.ComponentType<{ config: WidgetConfig }>;
 type DataWidgetComponent = React.ComponentType<import("@/core/types/widget.js").WidgetRenderProps>;
@@ -86,6 +99,19 @@ const dataWidgets: Record<string, DataWidgetComponent> = {
   "workout-calendar-heatmap": WorkoutCalendarHeatmap,
   "hevy-set-log": HevySetLog,
   "hevy-pr-tracker": HevyPRTracker,
+  "hevy-weekly-recap": HevyWeeklyRecap,
+  "hevy-split-frequency": HevySplitFrequency,
+  "hevy-weekly-volume": HevyWeeklyVolume,
+  "hevy-1rm-trend": HevyExercise1RMTrend,
+  "hevy-last-workout": HevyLastWorkout,
+  "hevy-streak": HevyStreak,
+  "hevy-muscle-balance": HevyMuscleBalance,
+  "hevy-pr-timeline": HevyPRTimeline,
+  "hevy-plateau-flags": HevyPlateauFlags,
+  "hevy-time-heatmap": HevyTimeHeatmap,
+  "hevy-set-quality": HevySetQuality,
+  "hevy-volume-goal": HevyVolumeGoal,
+  "hevy-muscle-map": HevyMuscleMap,
 };
 
 interface WidgetShellProps {

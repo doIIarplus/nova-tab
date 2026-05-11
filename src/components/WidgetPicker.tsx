@@ -5,6 +5,9 @@ import {
   Calendar, AlignLeft, FileText, Sparkles, StickyNote, CreditCard, Gift, Landmark,
   Timer, Watch, CloudSun, Wind, TrendingUp, Activity, Moon, Heart, Plane, Search,
   Flame, CalendarCheck, Trophy, ClipboardList, Scale,
+  CalendarDays, BarChart2, Users,
+  LineChart as LineChartIcon, History, PieChart as PieChartIcon,
+  AlertTriangle, Target, Gauge, PersonStanding,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
@@ -347,7 +350,7 @@ const templates: WidgetTemplate[] = [
         standMetric: "apple_stand_hour",
         moveGoal: 500,
         exerciseGoal: 30,
-        standGoal: 12,
+        standGoal: 8,
         moveColor: ACTIVITY_RING_COLORS.move,
         exerciseColor: ACTIVITY_RING_COLORS.exercise,
         standColor: ACTIVITY_RING_COLORS.stand,
@@ -433,6 +436,123 @@ const templates: WidgetTemplate[] = [
       title: "PR Tracker",
       layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
       displayOptions: { topN: 10 },
+    }),
+  },
+  {
+    id: "hevy-weekly-recap", label: "Hevy Weekly Recap", category: "Fitness", icon: <CalendarDays size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-weekly-recap",
+      title: "This Week",
+      layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
+      displayOptions: { weekStartsOn: 1, compareTo: "prev-week" },
+    }),
+  },
+  {
+    id: "hevy-split-frequency", label: "Hevy Split Frequency", category: "Fitness", icon: <Users size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-split-frequency",
+      title: "Split Frequency",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: { weeksToTrend: 4, weekStartsOn: 1 },
+    }),
+  },
+  {
+    id: "hevy-weekly-volume", label: "Hevy Weekly Volume", category: "Fitness", icon: <BarChart2 size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-weekly-volume",
+      title: "Weekly Volume",
+      layout: { x: 0, y: 0, w: 6, h: 4, minW: 4, minH: 3 },
+      displayOptions: { weeks: 12, metric: "volume", weekStartsOn: 1 },
+    }),
+  },
+  {
+    id: "hevy-1rm-trend", label: "Hevy 1RM Trend", category: "Fitness", icon: <LineChartIcon size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-1rm-trend",
+      title: "1RM Trend",
+      layout: { x: 0, y: 0, w: 5, h: 4, minW: 4, minH: 3 },
+      displayOptions: { exercise: "", windowDays: 180, showRollingAvg: true },
+    }),
+  },
+  {
+    id: "hevy-last-workout", label: "Hevy Last Workout", category: "Fitness", icon: <History size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-last-workout",
+      title: "Last Workout",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: { topSetMetric: "e1rm" },
+    }),
+  },
+  {
+    id: "hevy-streak", label: "Hevy Streak", category: "Fitness", icon: <Flame size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-streak",
+      title: "Streak",
+      layout: { x: 0, y: 0, w: 4, h: 3, minW: 3, minH: 2 },
+      displayOptions: { weeklyGoal: 3, weekStartsOn: 1 },
+    }),
+  },
+  {
+    id: "hevy-muscle-balance", label: "Hevy Muscle Balance", category: "Fitness", icon: <PieChartIcon size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-muscle-balance",
+      title: "Muscle Balance",
+      layout: { x: 0, y: 0, w: 6, h: 4, minW: 4, minH: 3 },
+      displayOptions: { weeks: 8, secondaryCredit: 0.5, volumeMetric: "tonnage", weekStartsOn: 1 },
+    }),
+  },
+  {
+    id: "hevy-pr-timeline", label: "Hevy PR Timeline", category: "Fitness", icon: <Sparkles size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-pr-timeline",
+      title: "PR Timeline",
+      layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
+      displayOptions: { windowDays: 365, prTypes: ["1rm", "volume", "reps"] },
+    }),
+  },
+  {
+    id: "hevy-plateau-flags", label: "Hevy Plateaus", category: "Fitness", icon: <AlertTriangle size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-plateau-flags",
+      title: "Plateaus",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: { staleWeeks: 6, minSessions: 3, windowDays: 120 },
+    }),
+  },
+  {
+    id: "hevy-time-heatmap", label: "Hevy Time Heatmap", category: "Fitness", icon: <Watch size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-time-heatmap",
+      title: "When You Train",
+      layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
+      displayOptions: { weekStartsOn: 1, windowDays: 90, cellColor: "#22c55e" },
+    }),
+  },
+  {
+    id: "hevy-set-quality", label: "Hevy Set Quality", category: "Fitness", icon: <Gauge size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-set-quality",
+      title: "Set Quality",
+      layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
+      displayOptions: { windowDays: 30 },
+    }),
+  },
+  {
+    id: "hevy-volume-goal", label: "Hevy Volume Goal", category: "Fitness", icon: <Target size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-volume-goal",
+      title: "Weekly Goal",
+      layout: { x: 0, y: 0, w: 3, h: 4, minW: 3, minH: 3 },
+      displayOptions: { volumeGoal: 20000, workoutsGoal: 3, weekStartsOn: 1 },
+    }),
+  },
+  {
+    id: "hevy-muscle-map", label: "Hevy Muscle Map", category: "Fitness", icon: <PersonStanding size={16} />,
+    create: (pageId) => makeWidget(pageId, {
+      displayTypeId: "hevy-muscle-map",
+      title: "Muscle Map",
+      layout: { x: 0, y: 0, w: 6, h: 6, minW: 5, minH: 5 },
+      displayOptions: { weekStartsOn: 1, secondaryCredit: 0.5, view: "both", metric: "volume" },
     }),
   },
 ];

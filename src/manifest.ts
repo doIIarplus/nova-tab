@@ -30,6 +30,7 @@ export default defineManifest({
 
   host_permissions: [
     "https://www.googleapis.com/*",
+    "https://oauth2.googleapis.com/*",
     "https://api.notion.com/*",
     "https://api.anthropic.com/*",
     "https://bridge.simplefin.org/*",

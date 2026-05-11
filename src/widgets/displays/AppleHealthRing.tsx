@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn.js";
  * - `standMetric`    (string) — Stand metric. Default: "apple_stand_hour"
  * - `moveGoal`       (number) — Move goal (kcal). Default: 500
  * - `exerciseGoal`   (number) — Exercise goal (min). Default: 30
- * - `standGoal`      (number) — Stand goal (hrs). Default: 12
+ * - `standGoal`      (number) — Stand goal (hrs). Default: 8
  * - `moveColor`      (string) — hex. Default: ACTIVITY_RING_COLORS.move
  * - `exerciseColor`  (string) — hex. Default: ACTIVITY_RING_COLORS.exercise
  * - `standColor`     (string) — hex. Default: ACTIVITY_RING_COLORS.stand
@@ -39,7 +39,7 @@ export function AppleHealthRing({ data, options, dimensions }: WidgetRenderProps
   const standMetric = (options.standMetric as string) || "apple_stand_hour";
   const moveGoal = Number(options.moveGoal ?? 500) || 500;
   const exerciseGoal = Number(options.exerciseGoal ?? 30) || 30;
-  const standGoal = Number(options.standGoal ?? 12) || 12;
+  const standGoal = Number(options.standGoal ?? 8) || 8;
   const moveColor = (options.moveColor as string) || ACTIVITY_RING_COLORS.move;
   const exerciseColor = (options.exerciseColor as string) || ACTIVITY_RING_COLORS.exercise;
   const standColor = (options.standColor as string) || ACTIVITY_RING_COLORS.stand;

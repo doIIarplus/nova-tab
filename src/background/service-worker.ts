@@ -1,7 +1,10 @@
 import { registerAllConnectors } from "@/connectors/index.js";
 import { connectorRegistry } from "@/core/registry/connector-registry.js";
 import { getCredential, storeCredential } from "@/core/auth/token-cache.js";
-import { refreshGoogleAccessTokenSilent } from "@/core/auth/oauth-manager.js";
+import {
+  refreshGoogleAccessTokenSilent,
+  refreshGoogleAccessTokenWithRefreshToken,
+} from "@/core/auth/oauth-manager.js";
 import { resolveConfigMacros } from "@/core/connector-config-resolver.js";
 import type { ConnectorInstanceConfig, StoredDataEntry, StoredCredential } from "@/core/types/connector.js";
 
@@ -51,6 +54,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "RESCHEDULE_CONNECTORS") {
     scheduleAllConnectors().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message.type === "REFRESH_ALL") {
+    refreshAllConnectors().then((count) => sendResponse({ ok: true, count }));
+    return true;
+  }
+
+  if (message.type === "RETRY_ERRORED") {
+    // Cheap retry of just the errored instances. The NTP fires this on mount
+    // so a tab open recovers from stale AUTH_EXPIRED states without forcing
+    // a full refresh of every connector.
+    retryErroredInstances().then((count) => sendResponse({ ok: true, count }));
     return true;
   }
 
@@ -114,18 +130,31 @@ async function scheduleAllConnectors() {
 }
 
 /**
- * Refresh an expired Google OAuth token silently. Prefers the new
- * launchWebAuthFlow + `prompt=none&login_hint=<email>` path, which respects
- * the specific account the user picked for this connector instance. Falls
- * back to `chrome.identity.getAuthToken` for legacy credentials that predate
- * `accountEmail` — those are still profile-bound, but at least they keep
- * working until the user reconnects.
+ * Refresh an expired Google OAuth token. Prefers the refresh-token grant
+ * (a plain HTTPS POST to oauth2.googleapis.com/token), which works reliably
+ * from MV3 service workers. Falls back to the legacy silent prompt flow for
+ * credentials created before the PKCE migration, then to the profile-bound
+ * `chrome.identity.getAuthToken` for credentials with no accountEmail.
  */
 async function refreshGoogleToken(
   instanceId: string,
   scopes: string[],
   existing: StoredCredential | null,
 ): Promise<StoredCredential | null> {
+  // Preferred: refresh-token grant.
+  if (existing?.refreshToken) {
+    const refreshed = await refreshGoogleAccessTokenWithRefreshToken(existing);
+    if (refreshed) {
+      await storeCredential(refreshed);
+      return refreshed;
+    }
+    console.warn(
+      `[Nova Tab] Refresh-token grant failed for ${instanceId} (${existing.accountEmail ?? "?"}) — user must reconnect`,
+    );
+    return null;
+  }
+
+  // Legacy path A: silent prompt flow for old credentials with accountEmail.
   if (existing?.accountEmail) {
     const refreshed = await refreshGoogleAccessTokenSilent(existing, scopes);
     if (refreshed) {
@@ -133,12 +162,12 @@ async function refreshGoogleToken(
       return refreshed;
     }
     console.warn(
-      `[Nova Tab] Silent refresh failed for ${instanceId} (${existing.accountEmail}) — user must reconnect`,
+      `[Nova Tab] Silent refresh failed for ${instanceId} (${existing.accountEmail}) — user must reconnect to migrate to refresh-token flow`,
     );
     return null;
   }
 
-  // Legacy path: no accountEmail on file, fall back to profile-bound token.
+  // Legacy path B: no accountEmail on file, fall back to profile-bound token.
   try {
     return await new Promise<StoredCredential | null>((resolve) => {
       chrome.identity.getAuthToken({ interactive: false, scopes }, (result) => {
@@ -164,6 +193,19 @@ async function refreshGoogleToken(
   }
 }
 
+/** Force-fetch every enabled connector instance in parallel. Resets the
+ *  circuit-breaker counter first so previously errored instances also retry. */
+async function refreshAllConnectors(): Promise<number> {
+  const instances = (await getInstances()).filter((i) => i.enabled);
+  await Promise.all(
+    instances.map(async (inst) => {
+      await clearStoredError(inst.instanceId);
+      await executeFetch(inst.instanceId, inst);
+    }),
+  );
+  return instances.length;
+}
+
 /** Reset the circuit-breaker error counter for an instance, so an immediate
  *  retry isn't blocked even if the stale state had many consecutive errors. */
 async function clearStoredError(instanceId: string): Promise<void> {
@@ -181,8 +223,9 @@ async function clearStoredError(instanceId: string): Promise<void> {
 /** On reload, immediately refetch any instance whose last stored entry errored.
  *  Common case: a code fix lands but the stored error state survives until the
  *  next alarm tick. This forces a clean retry with the latest code. */
-async function retryErroredInstances() {
+async function retryErroredInstances(): Promise<number> {
   const instances = await getInstances();
+  const tasks: Promise<unknown>[] = [];
   for (const instance of instances) {
     if (!instance.enabled) continue;
     try {
@@ -191,9 +234,11 @@ async function retryErroredInstances() {
       const prev = result[key] as StoredDataEntry | undefined;
       if (!prev || prev.status !== "error") continue;
       await clearStoredError(instance.instanceId);
-      executeFetch(instance.instanceId, instance).catch(() => { /* ignore */ });
+      tasks.push(executeFetch(instance.instanceId, instance).catch(() => undefined));
     } catch { /* ignore */ }
   }
+  await Promise.all(tasks);
+  return tasks.length;
 }
 
 async function getPreviousEntry(
@@ -215,10 +260,30 @@ async function executeFetch(instanceId: string, providedConfig?: ConnectorInstan
   const connector = connectorRegistry.getConnector(config.typeId);
   if (!connector) return;
 
-  const credential = await getCredential(instanceId);
+  let credential = await getCredential(instanceId);
   if (!credential && connector.manifest.auth.kind !== "none") {
     console.warn(`[Nova Tab] No credential for ${instanceId}, skipping fetch`);
     return;
+  }
+
+  // Proactive refresh: if a Google OAuth token is within 60s of expiry (or
+  // already expired), refresh it before the fetch so we don't waste a request
+  // round-trip just to get back AUTH_EXPIRED. Only meaningful for credentials
+  // that have a refresh token; legacy creds will fall through to the reactive
+  // refresh path below on AUTH_EXPIRED.
+  if (
+    credential?.refreshToken &&
+    connector.manifest.auth.kind === "oauth2" &&
+    connector.manifest.auth.provider === "google" &&
+    credential.expiresAt != null &&
+    credential.expiresAt - Date.now() < 60_000
+  ) {
+    const refreshed = await refreshGoogleToken(
+      instanceId,
+      connector.manifest.auth.scopes,
+      credential,
+    );
+    if (refreshed) credential = refreshed;
   }
 
   const previousEntry = await getPreviousEntry(instanceId);

@@ -87,7 +87,9 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
     if (!inst || manifest?.auth.kind !== "oauth2" || manifest.auth.provider !== "google") return;
     setReconnectingId(instanceId);
     try {
-      const oldCred = await getCredential(instanceId);
+      // Don't revoke the old access token here — Google treats reconnect-to-
+      // same-account as the same grant, so revoking the old token cascades to
+      // the new one we just minted. Old token expires naturally in ~1h.
       const newCred = await authenticateGoogle(instanceId, manifest.auth.scopes);
       await storeCredential(newCred);
       if (newCred.accountEmail) {
@@ -98,9 +100,6 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
         delete next[instanceId];
         return next;
       });
-      if (oldCred?.accessToken && oldCred.accessToken !== newCred.accessToken) {
-        void revokeGoogleToken(oldCred.accessToken);
-      }
       if (typeof chrome !== "undefined" && chrome.runtime) {
         chrome.runtime.sendMessage({ type: "REFRESH_CONNECTOR", instanceId });
       }
@@ -634,7 +633,10 @@ function EditConnectorForm({
     setSwitchStatus("pending");
     setSwitchError("");
     try {
-      const oldCred = await getCredential(instance.instanceId);
+      // Don't revoke the old access token — if the user switches back to the
+      // same account (or Google reuses the grant), revocation cascades to the
+      // new tokens. Old token expires naturally in ~1h; user can fully revoke
+      // via myaccount.google.com if they want to.
       const newCred = await authenticateGoogle(instance.instanceId, manifest.auth.scopes);
       await storeCredential(newCred);
       setCurrentEmail(newCred.accountEmail ?? null);
@@ -645,10 +647,6 @@ function EditConnectorForm({
           : "Account switched",
         "success",
       );
-      // Best-effort revoke the old token so it can't continue being used.
-      if (oldCred?.accessToken && oldCred.accessToken !== newCred.accessToken) {
-        void revokeGoogleToken(oldCred.accessToken);
-      }
       // Trigger an immediate refetch with the new credential.
       if (typeof chrome !== "undefined" && chrome.runtime) {
         chrome.runtime.sendMessage({

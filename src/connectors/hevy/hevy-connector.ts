@@ -23,6 +23,10 @@ import type { DataFieldDescriptor, NormalizedRecord } from "@/core/types/common.
 const BASE_URL = "https://api.hevyapp.com";
 const PAGE_SIZE = 10; // API maximum
 const MAX_PAGES = 200;
+const TEMPLATE_PAGE_SIZE = 100;
+const TEMPLATE_MAX_PAGES = 50;
+const TEMPLATE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+const TEMPLATE_CACHE_KEY = "hevy-templates";
 const KG_TO_LBS = 2.20462;
 
 interface HevySet {
@@ -63,6 +67,28 @@ interface HevyWorkoutsResponse {
   workouts?: HevyWorkout[];
 }
 
+interface HevyTemplate {
+  id: string;
+  title?: string;
+  type?: string;
+  primary_muscle_group?: string;
+  secondary_muscle_groups?: string[];
+  equipment?: string;
+  is_custom?: boolean;
+}
+
+interface HevyTemplatesResponse {
+  page?: number;
+  page_count?: number;
+  exercise_templates?: HevyTemplate[];
+}
+
+interface TemplateCache {
+  fetchedAt: number;
+  keyHash: string;
+  templates: Record<string, { primary: string; secondary: string[] }>;
+}
+
 const WORKOUT_SCHEMA: Record<string, DataFieldDescriptor> = {
   id: { type: "string", label: "Workout ID" },
   title: { type: "string", label: "Workout" },
@@ -76,6 +102,7 @@ const WORKOUT_SCHEMA: Record<string, DataFieldDescriptor> = {
   totalVolume: { type: "number", label: "Volume" },
   volumeUnits: { type: "string", label: "Volume Units" },
   exerciseNames: { type: "string", label: "Exercises" },
+  muscleGroups: { type: "string", label: "Muscle Groups" },
 };
 
 const SET_SCHEMA: Record<string, DataFieldDescriptor> = {
@@ -95,6 +122,8 @@ const SET_SCHEMA: Record<string, DataFieldDescriptor> = {
   rpe: { type: "number", label: "RPE" },
   distanceMeters: { type: "number", label: "Distance (m)" },
   durationSeconds: { type: "number", label: "Duration (s)" },
+  primaryMuscle: { type: "string", label: "Primary Muscle" },
+  secondaryMuscles: { type: "string", label: "Secondary Muscles" },
 };
 
 function convertWeight(kg: number | null | undefined, unit: "lbs" | "kg"): number | null {
@@ -186,6 +215,12 @@ export class HevyConnector extends BaseConnector {
           { label: "All time", value: "0" },
         ],
       },
+      {
+        key: "enrichWithMuscles",
+        label: "Tag muscle groups (Muscle Map widget)",
+        type: "toggle",
+        default: true,
+      },
     ],
     provides: ["fitness", "strength", "hevy"],
     outputSchema: SET_SCHEMA,
@@ -206,8 +241,13 @@ export class HevyConnector extends BaseConnector {
     const daysBackRaw = parseInt((options.daysBack as string) ?? "90", 10);
     const daysBack = isNaN(daysBackRaw) ? 90 : daysBackRaw;
     const cutoffMs = daysBack > 0 ? Date.now() - daysBack * 86400000 : -Infinity;
+    const enrichMuscles = options.enrichWithMuscles !== false;
 
     const schema = recordType === "workouts" ? WORKOUT_SCHEMA : SET_SCHEMA;
+
+    const templates = enrichMuscles
+      ? await this.loadTemplatesIfStale(credential.apiKey).catch(() => ({}))
+      : {};
 
     try {
       const workouts: HevyWorkout[] = [];
@@ -255,8 +295,8 @@ export class HevyConnector extends BaseConnector {
 
       const records: NormalizedRecord[] =
         recordType === "workouts"
-          ? this.buildWorkoutRecords(workouts, weightUnit)
-          : this.buildSetRecords(workouts, weightUnit);
+          ? this.buildWorkoutRecords(workouts, weightUnit, templates)
+          : this.buildSetRecords(workouts, weightUnit, templates);
 
       // Ascending chronological — more useful for charting
       records.sort((a, b) => {
@@ -289,6 +329,7 @@ export class HevyConnector extends BaseConnector {
   private buildWorkoutRecords(
     workouts: HevyWorkout[],
     unit: "lbs" | "kg",
+    templates: Record<string, { primary: string; secondary: string[] }>,
   ): NormalizedRecord[] {
     return workouts.map((w) => {
       const stats = countWorkingSets(w.exercises);
@@ -297,6 +338,11 @@ export class HevyConnector extends BaseConnector {
       const durationMin =
         startMs && endMs && endMs > startMs ? Math.round((endMs - startMs) / 60000) : null;
       const totalVolume = convertWeight(stats.totalVolumeKg, unit);
+      const muscles = new Set<string>();
+      for (const ex of w.exercises ?? []) {
+        const tpl = ex.exercise_template_id ? templates[ex.exercise_template_id] : undefined;
+        if (tpl?.primary) muscles.add(tpl.primary);
+      }
       return {
         id: w.id,
         title: w.title ?? "",
@@ -310,6 +356,7 @@ export class HevyConnector extends BaseConnector {
         totalVolume,
         volumeUnits: unit,
         exerciseNames: stats.exerciseNames,
+        muscleGroups: [...muscles].join(", "),
       };
     });
   }
@@ -317,11 +364,13 @@ export class HevyConnector extends BaseConnector {
   private buildSetRecords(
     workouts: HevyWorkout[],
     unit: "lbs" | "kg",
+    templates: Record<string, { primary: string; secondary: string[] }>,
   ): NormalizedRecord[] {
     const rows: NormalizedRecord[] = [];
     for (const w of workouts) {
       const date = w.start_time ?? "";
       for (const ex of w.exercises ?? []) {
+        const tpl = ex.exercise_template_id ? templates[ex.exercise_template_id] : undefined;
         for (const s of ex.sets ?? []) {
           const weight = convertWeight(s.weight_kg ?? null, unit);
           const reps = s.reps ?? null;
@@ -349,11 +398,88 @@ export class HevyConnector extends BaseConnector {
             rpe: s.rpe ?? null,
             distanceMeters: s.distance_meters ?? null,
             durationSeconds: s.duration_seconds ?? null,
+            primaryMuscle: tpl?.primary ?? "",
+            secondaryMuscles: tpl?.secondary?.join(", ") ?? "",
           });
         }
       }
     }
     return rows;
+  }
+
+  /** Fetches all exercise templates from Hevy and caches them in
+   *  chrome.storage.local for 24h. Returns the cached map on hit; refetches
+   *  in the background on miss/expiry. Failure is non-fatal — caller falls
+   *  back to an empty map and renders unenriched data. */
+  private async loadTemplatesIfStale(
+    apiKey: string,
+  ): Promise<Record<string, { primary: string; secondary: string[] }>> {
+    const keyHash = await sha256Short(apiKey);
+    const cached = await this.readTemplateCache();
+    const fresh =
+      cached &&
+      cached.keyHash === keyHash &&
+      Date.now() - cached.fetchedAt < TEMPLATE_TTL_MS;
+    if (fresh) return cached!.templates;
+
+    try {
+      const templates: Record<string, { primary: string; secondary: string[] }> = {};
+      let page = 1;
+      let totalPages = 1;
+      let hadError = false;
+      while (page <= totalPages && page <= TEMPLATE_MAX_PAGES) {
+        const url = `${BASE_URL}/v1/exercise_templates?page=${page}&pageSize=${TEMPLATE_PAGE_SIZE}`;
+        const res = await fetch(url, {
+          headers: { "api-key": apiKey, accept: "application/json" },
+        });
+        if (!res.ok) {
+          hadError = true;
+          break;
+        }
+        const json = (await res.json()) as HevyTemplatesResponse;
+        totalPages = json.page_count ?? 1;
+        for (const t of json.exercise_templates ?? []) {
+          if (!t.id) continue;
+          templates[t.id] = {
+            primary: (t.primary_muscle_group ?? "").toLowerCase(),
+            secondary: (t.secondary_muscle_groups ?? []).map((m) => m.toLowerCase()),
+          };
+        }
+        page += 1;
+      }
+      // Only cache a complete, non-empty result. A partial/empty map from a
+      // transient error must not poison the 24h TTL — the next fetch should
+      // retry instead of serving `{}` for a day.
+      if (!hadError && Object.keys(templates).length > 0) {
+        await this.writeTemplateCache({
+          fetchedAt: Date.now(),
+          keyHash,
+          templates,
+        });
+        return templates;
+      }
+      return cached?.templates ?? templates;
+    } catch {
+      // Network failure — return whatever we had cached even if stale, else empty.
+      return cached?.templates ?? {};
+    }
+  }
+
+  private async readTemplateCache(): Promise<TemplateCache | null> {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
+    return new Promise((resolve) => {
+      chrome.storage.local.get(TEMPLATE_CACHE_KEY, (items) => {
+        const v = items[TEMPLATE_CACHE_KEY] as TemplateCache | undefined;
+        resolve(v ?? null);
+      });
+    });
+  }
+
+  private async writeTemplateCache(cache: TemplateCache): Promise<void> {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+    return new Promise((resolve) => {
+      chrome.storage.local.set({ [TEMPLATE_CACHE_KEY]: cache }, () => resolve());
+    });
   }
 
   private error(
@@ -374,6 +500,22 @@ export class HevyConnector extends BaseConnector {
       metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
     };
   }
+}
+
+/** Short hash of a string used to detect API-key changes for the templates
+ *  cache. Avoids storing the raw key alongside the cached payload. */
+async function sha256Short(input: string): Promise<string> {
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+    const arr = Array.from(new Uint8Array(buf));
+    return arr
+      .slice(0, 8)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  let hash = 0;
+  for (let i = 0; i < input.length; i++) hash = ((hash << 5) - hash + input.charCodeAt(i)) | 0;
+  return String(hash);
 }
 
 export const hevyConnector = new HevyConnector();

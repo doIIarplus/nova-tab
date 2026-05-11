@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Trophy, TrendingUp, Sparkles } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { isoDay, formatShort, formatRelative } from "./hevy-shared.js";
 
 /**
  * PR leaderboard driven by estimated 1RM. Expects Hevy connector in "sets"
@@ -90,7 +91,7 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
   const recentPRs = useMemo<ExercisePR[]>(() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - recentDays);
-    const cutoffStr = toIso(cutoff);
+    const cutoffStr = isoDay(cutoff);
     return prs
       .filter((p) => p.bestDate >= cutoffStr)
       .sort((a, b) => b.bestDate.localeCompare(a.bestDate));
@@ -201,30 +202,3 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
   );
 }
 
-function toIso(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function formatShort(iso: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
-}
-
-function formatRelative(iso: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diff = Math.round((today.getTime() - d.getTime()) / 86400000);
-  if (diff <= 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  if (diff < 7) return `${diff}d ago`;
-  if (diff < 30) return `${Math.floor(diff / 7)}w ago`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
