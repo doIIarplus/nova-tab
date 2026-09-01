@@ -275,16 +275,23 @@ export function PageTabs() {
                         else openMenu(page.id, e.currentTarget);
                       }}
                       className={cn(
-                        "absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center",
-                        "bg-surface-800 border border-surface-700/50 text-surface-500 hover:text-surface-200",
+                        // 24px hit target for pointer/touch; the visible pip
+                        // inside stays 16px so the tab row keeps its density.
+                        "absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center",
+                        "text-surface-500 hover:text-surface-200",
                         isMenuOpen
                           ? "opacity-100"
-                          : "opacity-0 group-hover/tab:opacity-100",
+                          : "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
                         "transition-opacity duration-200 cursor-pointer",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/50",
                       )}
                       aria-label={`Options for ${page.name}`}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
                     >
-                      <MoreHorizontal size={12} />
+                      <span className="w-4 h-4 rounded-full bg-surface-800 border border-surface-700/50 flex items-center justify-center">
+                        <MoreHorizontal size={12} />
+                      </span>
                     </button>
                   )}
                 </div>
@@ -321,21 +328,21 @@ export function PageTabs() {
           >
             <button
               onClick={() => { setMenuPageId(null); setMenuPos(null); setSetupPageId(page.id); }}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
             >
               <Shield size={12} />
               <span>{page.lockType ? "Change Lock" : "Lock"}</span>
             </button>
             <button
               onClick={() => handleExportPage(page)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
             >
               <Download size={12} />
               <span>Export</span>
             </button>
             <button
               onClick={() => handleClonePage(page)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer"
             >
               <Copy size={12} />
               <span>Clone</span>
@@ -343,7 +350,7 @@ export function PageTabs() {
             <div className="h-px bg-surface-700/50 my-0.5 mx-2" />
             <button
               onClick={() => handleDeletePage(page.id)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-surface-300 hover:text-red-400 hover:bg-surface-800/60 transition-colors cursor-pointer"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-300 hover:text-red-400 hover:bg-surface-800/60 transition-colors cursor-pointer"
             >
               <Trash2 size={12} />
               <span>Delete</span>

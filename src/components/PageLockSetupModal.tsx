@@ -298,14 +298,25 @@ export function PageLockSetupModal({
         {/* Choose method */}
         {step === "choose" && (
           <div className="space-y-2">
-            <p className="text-xs text-surface-500 mb-4">
-              Protect <span className="text-surface-300 font-medium">{pageName}</span> with a lock.
+            <p className="text-sm text-surface-400 mb-3">
+              Protect <span className="text-surface-200 font-medium">{pageName}</span> with a lock.
               {existingConfig && (
                 <span className="block mt-1">
                   Currently locked with {existingConfig.lockType === "pin" ? "PIN" : "authenticator app"}.
                 </span>
               )}
             </p>
+
+            <div className="flex gap-2 p-3 mb-4 rounded-xl bg-surface-800/50 border border-surface-700/50">
+              <AlertCircle size={14} className="text-surface-400 shrink-0 mt-0.5" />
+              <p className="text-xs text-surface-400 leading-relaxed">
+                This hides the page behind a prompt so someone at your keyboard
+                can&apos;t glance at it. It is not encryption — the widgets and
+                their cached data still live in this profile&apos;s extension
+                storage and are readable by anyone with access to the profile or
+                to Chrome&apos;s developer tools.
+              </p>
+            </div>
 
             <button
               onClick={() => startChangeLock("pin")}
@@ -611,8 +622,9 @@ export function PageLockSetupModal({
             </div>
             <div className="text-center">
               <p className="text-sm text-surface-200 font-medium">Page locked</p>
-              <p className="text-xs text-surface-500 mt-1">
-                {pageName} is now protected. You'll need to authenticate when switching to this page after restarting Chrome.
+              <p className="text-sm text-surface-400 mt-1">
+                {pageName} is now hidden behind a prompt. You'll need to
+                authenticate when switching to this page after restarting Chrome.
               </p>
             </div>
             <button

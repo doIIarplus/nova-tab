@@ -1,4 +1,5 @@
-import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import type { ReactNode } from "react";
+import { TrendingUp, TrendingDown, Minus, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 
 /** Apple-Watch activity ring palette. The only place these brand hexes live. */
@@ -6,6 +7,25 @@ export const ACTIVITY_RING_COLORS = {
   move: "#fa114f",
   exercise: "#a2f70e",
   stand: "#1ad6e0",
+} as const;
+
+/** Sleep-stage palette shared by every widget that draws stage bars/legends
+ *  (Apple Health ribbon, Oura hypnogram, Health Summary). The only place
+ *  these stage hexes live. */
+export const SLEEP_STAGE_COLORS = {
+  deep: "#3730a3", // indigo-800
+  core: "#60a5fa", // blue-400 (Apple "core" / Oura "light")
+  light: "#60a5fa",
+  rem: "#a855f7", // purple-500
+  awake: "#f59e0b", // amber-500
+} as const;
+
+export const SLEEP_STAGE_LABELS = {
+  deep: "Deep",
+  core: "Core",
+  light: "Light",
+  rem: "REM",
+  awake: "Awake",
 } as const;
 
 /** "7.25" hours → "7h 15m". Handles null/undefined/invalid. */
@@ -205,6 +225,109 @@ export function computeDailyStreak(activeDays: Set<string>): number {
     }
   }
   return streak;
+}
+
+/** Shared date-navigation header used by the day-by-day health widgets:
+ *  ‹ chevron | icon + label (+ optional sub line) | chevron ›. */
+export function DateNavHeader({
+  icon,
+  label,
+  sub,
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+}: {
+  icon?: ReactNode;
+  label: string;
+  sub?: ReactNode;
+  canPrev: boolean;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const navBtn =
+    "p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer";
+  return (
+    <div className="flex items-center justify-between flex-shrink-0">
+      <button
+        type="button"
+        onClick={() => canPrev && onPrev()}
+        disabled={!canPrev}
+        aria-label="Previous day"
+        className={navBtn}
+      >
+        <ChevronLeft size={20} />
+      </button>
+      <div className="flex flex-col items-center min-w-0 px-1">
+        <div className="flex items-center gap-2 text-base text-surface-100 font-medium">
+          {icon}
+          <span>{label}</span>
+        </div>
+        {sub != null && sub !== "" && (
+          <div className="text-xs text-surface-400 tabular-nums mt-0.5">{sub}</div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => canNext && onNext()}
+        disabled={!canNext}
+        aria-label="Next day"
+        className={navBtn}
+      >
+        <ChevronRight size={20} />
+      </button>
+    </div>
+  );
+}
+
+/** Compact stage-breakdown cell shared by the sleep widgets: label, % of
+ *  total, hours, colored bar, optional "on target" status for stages with a
+ *  recommended percentage window. */
+export function StageStat({
+  label,
+  hours,
+  total,
+  color,
+  bar,
+  targetMin,
+  targetMax,
+}: {
+  label: string;
+  hours: number;
+  total: number;
+  color: string;
+  bar: string;
+  targetMin?: number;
+  targetMax?: number;
+}) {
+  const pct = total > 0 ? (hours / total) * 100 : 0;
+  let status: { label: string; tone: string } | null = null;
+  if (targetMin != null && targetMax != null && total > 0) {
+    if (pct < targetMin) status = { label: "Low", tone: "text-amber-400" };
+    else if (pct > targetMax) status = { label: "High", tone: "text-amber-400" };
+    else status = { label: "On target", tone: "text-emerald-400" };
+  }
+  return (
+    <div className="flex flex-col rounded-md bg-surface-800/40 py-2 px-2">
+      <div className="flex items-baseline justify-between">
+        <span className="text-xs text-surface-300 font-medium">{label}</span>
+        <span className="text-xs text-surface-400 tabular-nums">
+          {total > 0 ? `${Math.round(pct)}%` : "—"}
+        </span>
+      </div>
+      <div className={cn("text-xl tabular-nums font-light leading-none mt-1", color)}>
+        {formatHoursShort(hours)}
+      </div>
+      <div className="mt-2 h-1.5 rounded-full bg-surface-700/60 overflow-hidden">
+        <div
+          className="h-full rounded-full"
+          style={{ width: `${Math.min(100, pct)}%`, backgroundColor: bar }}
+        />
+      </div>
+      {status && <div className={cn("text-xs mt-1 font-medium", status.tone)}>{status.label}</div>}
+    </div>
+  );
 }
 
 /** Pick a lucide icon name for a given Apple Health / Hevy workout name. */

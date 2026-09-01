@@ -6,27 +6,27 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
+import { PieChart as PieChartIcon } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { useChartColors } from "./useChartColors.js";
-
-const DEFAULT_COLORS = [
-  "#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6",
-  "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#a855f7",
-];
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function PieChartDisplay({ data, options }: WidgetRenderProps) {
   const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={PieChartIcon}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 
   const nameField = (options.nameField as string) ?? Object.keys(data.fields)[0] ?? "";
   const valueField = (options.valueField as string) ?? Object.keys(data.fields)[1] ?? "";
-  const colors = (options.colors as string[]) ?? DEFAULT_COLORS;
+  const colors = (options.colors as string[]) ?? chart.palette;
   const showLegend = (options.showLegend as boolean) ?? true;
   const showDataLabels = (options.showDataLabels as boolean) ?? false;
 
@@ -63,7 +63,7 @@ export function PieChartDisplay({ data, options }: WidgetRenderProps) {
               <Cell key={i} fill={colors[i % colors.length]} />
             ))}
           </Pie>
-          <Tooltip contentStyle={chart.tooltip} />
+          <Tooltip content={<ChartTooltip />} />
           {showLegend && (
             <Legend wrapperStyle={chart.legend} />
           )}

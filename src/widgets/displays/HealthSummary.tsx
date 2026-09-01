@@ -17,6 +17,7 @@ import {
   formatDurationShort,
   formatDateLabel,
 } from "./health-helpers.js";
+import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
 /**
@@ -68,6 +69,23 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
 
     for (const row of data.rows) {
       const d = dayKey(row.date);
+
+      // Prefer the provenance columns the service worker stamps on every
+      // fetched row (dataSource = connector typeId, dataset = data type).
+      // Rows cached before stamping fall through to duck-typed routing below.
+      const source = typeof row.dataSource === "string" ? row.dataSource : null;
+      const dataset = typeof row.dataset === "string" ? row.dataset : null;
+      if (source === "oura") {
+        if (!d) continue;
+        if (dataset === "daily_sleep" || dataset === "sleep") {
+          c.ouraSleep.push({ date: d, raw: row });
+        } else if (dataset === "daily_readiness") {
+          c.ouraReadiness.push({ date: d, raw: row });
+        } else if (dataset === "daily_activity") {
+          c.ouraActivity.push({ date: d, raw: row });
+        }
+        continue;
+      }
 
       if (row.kind === "metric") {
         if (!d) continue;
@@ -138,9 +156,11 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
 
   if (!data || !hasAnything) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No health data — bind Apple Health / Oura / Hevy connectors
-      </div>
+      <EmptyState
+        icon={HeartPulse}
+        title="No health data"
+        hint="Bind Apple Health / Oura / Hevy connectors"
+      />
     );
   }
 
@@ -251,18 +271,28 @@ function computeSignals(c: Classified): Signals {
   };
 
   // ── Sleep ──
+  // Oura's daily_sleep rows carry only the score (durations live on the
+  // sleep-sessions dataset), so score and hours are picked independently
+  // from whichever rows on the latest date have them.
   if (c.ouraSleep.length > 0) {
     const sorted = [...c.ouraSleep].sort((a, b) => a.date.localeCompare(b.date));
-    const latest = sorted[sorted.length - 1]!;
-    s.sleepHours = num(latest.raw.totalSleep);
-    s.sleepScore = num(latest.raw.score);
-    s.sleepHoursBaseline = rollingMean(
-      sorted.map((r) => ({ date: r.date, value: num(r.raw.totalSleep) })),
-      latest.date,
-      7,
-    );
-    s.latestDate = pickLatest(s.latestDate, latest.date);
-  } else {
+    const latestDate = sorted[sorted.length - 1]!.date;
+    const onLatest = sorted.filter((r) => r.date === latestDate);
+    s.sleepHours =
+      onLatest.map((r) => num(r.raw.totalSleep)).find((v) => v != null) ?? null;
+    s.sleepScore =
+      onLatest.map((r) => num(r.raw.score)).find((v) => v != null) ?? null;
+    const hourRows = sorted.filter((r) => num(r.raw.totalSleep) != null);
+    if (hourRows.length > 0) {
+      s.sleepHoursBaseline = rollingMean(
+        hourRows.map((r) => ({ date: r.date, value: num(r.raw.totalSleep) })),
+        latestDate,
+        7,
+      );
+    }
+    s.latestDate = pickLatest(s.latestDate, latestDate);
+  }
+  if (s.sleepHours == null) {
     const days: { date: string; value: number | null }[] = [];
     for (const [day, m] of c.appleMetricByDay) {
       const h = m.get("sleep_hours");
@@ -272,7 +302,9 @@ function computeSignals(c: Classified): Signals {
       days.sort((a, b) => a.date.localeCompare(b.date));
       const latest = days[days.length - 1]!;
       s.sleepHours = latest.value;
-      s.sleepHoursBaseline = rollingMean(days, latest.date, 7);
+      if (s.sleepHoursBaseline == null) {
+        s.sleepHoursBaseline = rollingMean(days, latest.date, 7);
+      }
       s.latestDate = pickLatest(s.latestDate, latest.date);
     }
   }

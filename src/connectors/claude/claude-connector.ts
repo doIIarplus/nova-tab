@@ -21,7 +21,8 @@ export class ClaudeConnector extends BaseConnector {
         default: "claude-haiku-4-5-20251001",
         options: [
           { label: "Claude Haiku 4.5", value: "claude-haiku-4-5-20251001" },
-          { label: "Claude Sonnet 4.6", value: "claude-sonnet-4-6-20250514" },
+          { label: "Claude Sonnet 5", value: "claude-sonnet-5" },
+          { label: "Claude Opus 5", value: "claude-opus-5" },
         ],
       },
       { key: "systemPrompt", label: "System Prompt", type: "text", default: "You are a helpful assistant." },

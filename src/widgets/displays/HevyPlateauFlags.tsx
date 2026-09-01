@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight, TrendingUp } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { computeExercisePRs, formatShort, groupByExercise } from "./hevy-shared.js";
 import { ExerciseDetailModal } from "./HevyExerciseDetail.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Lists exercises whose est-1RM hasn't improved in ≥ N weeks AND have ≥ M
@@ -54,9 +55,7 @@ export function HevyPlateauFlags({ data, options }: WidgetRenderProps) {
 
   if (!data || flags.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No plateaus — keep cooking
-      </div>
+      <EmptyState icon={TrendingUp} title="No plateaus" hint="Keep cooking" />
     );
   }
 

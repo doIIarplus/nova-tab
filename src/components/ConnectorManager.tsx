@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Database, Plus, X, Trash2, RefreshCw, Check, AlertCircle, Pencil,
   Mail, Calendar, CheckSquare, Sparkles, BookOpen, Landmark, Globe, Wallet, Table2, HeartPulse, UserCog,
+  Activity, CloudSun, Coins, Dumbbell, Plane, Receipt, TrendingUp, Wind, ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useConnectorStore, getStoredData } from "@/stores/connector-store.js";
@@ -28,6 +29,14 @@ const iconMap: Record<string, React.ReactNode> = {
   wallet: <Wallet size={16} />,
   globe: <Globe size={16} />,
   "heart-pulse": <HeartPulse size={16} />,
+  activity: <Activity size={16} />,
+  "cloud-sun": <CloudSun size={16} />,
+  coins: <Coins size={16} />,
+  dumbbell: <Dumbbell size={16} />,
+  plane: <Plane size={16} />,
+  receipt: <Receipt size={16} />,
+  "trending-up": <TrendingUp size={16} />,
+  wind: <Wind size={16} />,
 };
 
 interface InstanceStatus {
@@ -36,7 +45,16 @@ interface InstanceStatus {
   errorMessage?: string;
 }
 
-export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }) {
+export function ConnectorManager({
+  onOpenTables,
+  openRequest,
+  onOpenRequestHandled,
+}: {
+  onOpenTables?: () => void;
+  /** External request (e.g. AuthWarningBar "Fix") to open the panel, optionally jumping to one instance's edit form. */
+  openRequest?: { instanceId?: string } | null;
+  onOpenRequestHandled?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -51,6 +69,14 @@ export function ConnectorManager({ onOpenTables }: { onOpenTables?: () => void }
   const updateInstance = useConnectorStore((s) => s.updateInstance);
 
   const manifests = connectorRegistry.getAllManifests();
+
+  useEffect(() => {
+    if (!openRequest) return;
+    setOpen(true);
+    if (openRequest.instanceId) setEditingId(openRequest.instanceId);
+    onOpenRequestHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -333,6 +359,8 @@ function AddConnectorForm({
     }
     return defaults;
   });
+  const [saveStatus, setSaveStatus] = useState<"idle" | "testing">("idle");
+  const [saveError, setSaveError] = useState("");
 
   if (!manifest) {
     onDone(null);
@@ -396,26 +424,47 @@ function AddConnectorForm({
 
   const handleSave = async () => {
     let instanceId: string;
+    let credentialToStore: StoredCredential | null = null;
 
     if (needsOAuth && oauthCredential) {
       instanceId = oauthCredential.connectorInstanceId;
-      await storeCredential(oauthCredential);
+      credentialToStore = oauthCredential;
     } else if (needsKey) {
       instanceId = `${typeId}-${Date.now()}`;
-      if (key) {
-        const credential: StoredCredential = {
+      if (key.trim()) {
+        credentialToStore = {
           connectorInstanceId: instanceId,
           authKind: "api_key",
-          apiKey: key,
+          apiKey: key.trim(),
         };
-        await storeCredential(credential);
-
-        if (typeId === "claude") {
-          await setApiKey("claude", key);
-        }
       }
     } else {
       instanceId = `${typeId}-${Date.now()}`;
+    }
+
+    // Test the key with a trial fetch before saving, so a typo'd key fails
+    // here with a visible error instead of silently erroring in the background.
+    if (needsKey && credentialToStore && connector && !isSimplefin) {
+      setSaveStatus("testing");
+      setSaveError("");
+      const result = await connector
+        .validateConfig(options, credentialToStore)
+        .catch((e: unknown) => ({
+          valid: false,
+          error: e instanceof Error ? e.message : "Validation failed",
+        }));
+      setSaveStatus("idle");
+      if (!result.valid) {
+        setSaveError(result.error || "Couldn't connect — check the key and settings");
+        return;
+      }
+    }
+
+    if (credentialToStore) {
+      await storeCredential(credentialToStore);
+      if (needsKey && typeId === "claude") {
+        await setApiKey("claude", credentialToStore.apiKey!);
+      }
     }
 
     const config: ConnectorInstanceConfig = {
@@ -439,11 +488,17 @@ function AddConnectorForm({
     }
   };
 
-  const canSave = needsOAuth
-    ? oauthStatus === "success"
-    : isSimplefin
-      ? !!key // key is set either by direct paste or after claiming setup token
-      : true;
+  // custom-api can hit public endpoints, so its key stays optional
+  const keyOptional = typeId === "custom-api";
+  const canSave =
+    saveStatus !== "testing" &&
+    (needsOAuth
+      ? oauthStatus === "success"
+      : isSimplefin
+        ? !!key // key is set either by direct paste or after claiming setup token
+        : needsKey
+          ? keyOptional || !!key.trim()
+          : true);
 
   return (
     <div className="space-y-2">
@@ -497,13 +552,26 @@ function AddConnectorForm({
       )}
 
       {needsKey && !isSimplefin && (
-        <input
-          type="password"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          placeholder={(manifest.auth as { label: string }).label}
-          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
-        />
+        <div className="space-y-1">
+          <input
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder={(manifest.auth as { label: string }).label}
+            className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+          />
+          {(manifest.auth as { helpUrl?: string }).helpUrl && (
+            <a
+              href={(manifest.auth as { helpUrl?: string }).helpUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300 hover:underline"
+            >
+              <ExternalLink size={12} />
+              Where do I get this key?
+            </a>
+          )}
+        </div>
       )}
 
       {isSimplefin && (
@@ -575,6 +643,13 @@ function AddConnectorForm({
         />
       ))}
 
+      {saveError && (
+        <div className="flex items-start gap-2 px-3 py-2 text-sm text-red-400 bg-red-500/10 rounded-lg">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="break-words">{saveError}</span>
+        </div>
+      )}
+
       <div className="flex gap-2 pt-1">
         <button
           onClick={() => onDone(null)}
@@ -592,7 +667,7 @@ function AddConnectorForm({
               : "text-surface-500 bg-surface-700 cursor-not-allowed",
           )}
         >
-          Add
+          {saveStatus === "testing" ? "Testing…" : "Add"}
         </button>
       </div>
     </div>
@@ -617,6 +692,8 @@ function EditConnectorForm({
 
   const isGoogleOAuth =
     manifest?.auth.kind === "oauth2" && manifest.auth.provider === "google";
+  const isApiKey = manifest?.auth.kind === "api_key";
+  const [newKey, setNewKey] = useState("");
 
   useEffect(() => {
     if (!isGoogleOAuth) return;
@@ -700,6 +777,16 @@ function EditConnectorForm({
         </div>
       )}
 
+      {isApiKey && (
+        <input
+          type="password"
+          value={newKey}
+          onChange={(e) => setNewKey(e.target.value)}
+          placeholder="Replace API key (leave blank to keep current)"
+          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+        />
+      )}
+
       {manifest.configSchema.map((field) => (
         <ConfigFieldRenderer
           key={field.key}
@@ -725,7 +812,19 @@ function EditConnectorForm({
           Cancel
         </button>
         <button
-          onClick={() => onDone({ displayName: name || instance.displayName, options })}
+          onClick={async () => {
+            if (isApiKey && newKey.trim()) {
+              await storeCredential({
+                connectorInstanceId: instance.instanceId,
+                authKind: "api_key",
+                apiKey: newKey.trim(),
+              });
+              if (instance.typeId === "claude") {
+                await setApiKey("claude", newKey.trim());
+              }
+            }
+            onDone({ displayName: name || instance.displayName, options });
+          }}
           className="flex-1 px-3 py-1.5 text-sm text-white bg-accent-500 hover:bg-accent-600 rounded-lg transition-colors cursor-pointer"
         >
           Save

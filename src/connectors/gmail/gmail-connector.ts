@@ -74,12 +74,16 @@ export class GmailConnector extends BaseConnector {
           const getHeader = (name: string) =>
             headers.find((h: any) => h.name === name)?.value ?? "";
 
+          // Gmail's Date header is RFC 2822 — normalize to ISO so datetime
+          // sorting/formatting downstream works lexicographically.
+          const rawDate = getHeader("Date");
+          const parsedDate = new Date(rawDate);
           return {
             id: msg.id as string,
             subject: getHeader("Subject"),
             from: getHeader("From"),
             snippet: (msg.snippet ?? "") as string,
-            date: getHeader("Date"),
+            date: isNaN(parsedDate.getTime()) ? rawDate : parsedDate.toISOString(),
             isUnread: (msg.labelIds ?? []).includes("UNREAD"),
           };
         });

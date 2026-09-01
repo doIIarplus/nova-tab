@@ -13,6 +13,8 @@ import { inferOutputSchema } from "@/core/pipeline/schema-inference.js";
 import { QueryTab } from "./query-builder/QueryTab.js";
 import { NOTES_THEMES, getThemeById, resolveTheme, type NotesTheme } from "@/widgets/interactive/notes-editor/themes.js";
 import { getWidgetDoc } from "@/core/docs/widget-docs.js";
+import { getDisplayTypeOptions } from "@/components/WidgetPicker.js";
+import { ACTIVITY_RING_COLORS } from "@/widgets/displays/health-helpers.js";
 
 interface Props {
   config: WidgetConfig;
@@ -145,13 +147,21 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
                   onChange={(e) => updateDraft({ displayTypeId: e.target.value as any })}
                   className="input"
                 >
-                  {[
-                    "clock", "greeting", "quick-links", "number-card", "table",
-                    "list", "bar-chart", "line-chart", "pie-chart", "heatmap", "calendar-view",
-                    "timeline", "markdown", "accounts", "credit-cards", "chat", "notes",
-                  ].map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
+                  {(() => {
+                    const options = getDisplayTypeOptions();
+                    const categories = [...new Set(options.map((o) => o.category))];
+                    return categories.map((cat) => (
+                      <optgroup key={cat} label={cat}>
+                        {options
+                          .filter((o) => o.category === cat)
+                          .map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ));
+                  })()}
                 </select>
               </Field>
             </>
@@ -345,16 +355,16 @@ export function WidgetSettingsPanel({ config, onClose }: Props) {
       <style>{`
         .input {
           width: 100%;
-          background: oklch(0.2 0.03 260);
-          border: 1px solid oklch(0.35 0.03 260);
+          background: var(--color-surface-800);
+          border: 1px solid var(--color-surface-700);
           border-radius: 8px;
           padding: 6px 12px;
           font-size: 13px;
-          color: oklch(0.88 0.02 260);
+          color: var(--color-surface-100);
         }
         .input:focus {
           outline: none;
-          border-color: oklch(0.65 0.18 250 / 0.5);
+          border-color: var(--color-accent-500);
         }
       `}</style>
     </DialogOverlay>
@@ -718,9 +728,9 @@ function DisplaySettings({
           <Field label="Stand goal (hours)">
             <input type="number" min={1} max={24} value={Number(options.standGoal ?? 8)} onChange={(e) => onChange("standGoal", Number(e.target.value))} className="input" />
           </Field>
-          <ColorField label="Move ring color" value={options.moveColor as string | undefined} fallback="#fa114f" onChange={(v) => onChange("moveColor", v)} />
-          <ColorField label="Exercise ring color" value={options.exerciseColor as string | undefined} fallback="#a2f70e" onChange={(v) => onChange("exerciseColor", v)} />
-          <ColorField label="Stand ring color" value={options.standColor as string | undefined} fallback="#1ad6e0" onChange={(v) => onChange("standColor", v)} />
+          <ColorField label="Move ring color" value={options.moveColor as string | undefined} fallback={ACTIVITY_RING_COLORS.move} onChange={(v) => onChange("moveColor", v)} />
+          <ColorField label="Exercise ring color" value={options.exerciseColor as string | undefined} fallback={ACTIVITY_RING_COLORS.exercise} onChange={(v) => onChange("exerciseColor", v)} />
+          <ColorField label="Stand ring color" value={options.standColor as string | undefined} fallback={ACTIVITY_RING_COLORS.stand} onChange={(v) => onChange("standColor", v)} />
           <Field label="Move metric name">
             <input value={String(options.moveMetric ?? "active_energy")} onChange={(e) => onChange("moveMetric", e.target.value)} className="input" />
           </Field>

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Dumbbell, Clock } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { groupByWorkout, formatRelative } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Compact card showing the most recent workout: title, when, duration, total
@@ -45,9 +46,11 @@ export function HevyLastWorkout({ data, options }: WidgetRenderProps) {
 
   if (!workout) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No workouts — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No workouts"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -65,7 +68,7 @@ export function HevyLastWorkout({ data, options }: WidgetRenderProps) {
             <span>{formatRelative(workout.date)}</span>
             {durationMin > 0 && (
               <span className="flex items-center gap-1">
-                <Clock size={11} /> {durationMin} min
+                <Clock size={14} /> {durationMin} min
               </span>
             )}
           </div>

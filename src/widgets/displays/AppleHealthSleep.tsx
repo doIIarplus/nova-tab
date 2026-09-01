@@ -1,8 +1,16 @@
 import { useMemo, useState, useEffect } from "react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { Moon, ChevronLeft, ChevronRight } from "lucide-react";
+import { Moon } from "lucide-react";
 import { cn } from "@/lib/cn.js";
-import { formatHoursShort, formatClockTime, DeltaChip } from "./health-helpers.js";
+import {
+  formatHoursShort,
+  formatClockTime,
+  formatDateLabel,
+  DeltaChip,
+  DateNavHeader,
+  StageStat,
+  SLEEP_STAGE_COLORS,
+} from "./health-helpers.js";
 
 /**
  * Apple Health sleep composition display. Health Auto Export gives per-night
@@ -14,12 +22,7 @@ import { formatHoursShort, formatClockTime, DeltaChip } from "./health-helpers.j
  * Consumes the `sleep_analysis` metric from the apple-health-drive connector.
  */
 
-const STAGE_COLORS = {
-  deep: "#3730a3", // indigo-800
-  core: "#60a5fa", // blue-400
-  rem: "#a855f7", // purple-500
-  awake: "#f59e0b", // amber-500
-} as const;
+const STAGE_COLORS = SLEEP_STAGE_COLORS;
 
 const STAGE_LABELS = {
   deep: "Deep",
@@ -41,7 +44,10 @@ interface Night {
 export function AppleHealthSleep({ data, dimensions }: WidgetRenderProps) {
   const nights = useMemo<Night[]>(() => {
     if (!data || data.rows.length === 0) return [];
-    const out: Night[] = [];
+    // Merge by night: fragmented sessions (and duplicate rows from multiple
+    // sources) for the same date sum their stage hours; the night's bedtime
+    // is the earliest start and its wake the latest end.
+    const byDay = new Map<string, Night>();
     for (const r of data.rows) {
       if (r.kind !== undefined && r.kind !== "metric") continue;
       if (r.name !== undefined && r.name !== "sleep_analysis") continue;
@@ -53,18 +59,22 @@ export function AppleHealthSleep({ data, dimensions }: WidgetRenderProps) {
       const rem = Number(r.rem ?? 0) || 0;
       const awake = Number(r.awake ?? 0) || 0;
       const total = Number(r.totalSleep ?? deep + core + rem) || 0;
-      out.push({
-        date: day,
-        deep,
-        core,
-        rem,
-        awake,
-        total,
-        bedtime: (r.sleepStart ?? r.inBedStart ?? "") as string,
-        wake: (r.sleepEnd ?? r.inBedEnd ?? "") as string,
-      });
+      const bedtime = (r.sleepStart ?? r.inBedStart ?? "") as string;
+      const wake = (r.sleepEnd ?? r.inBedEnd ?? "") as string;
+      const prev = byDay.get(day);
+      if (!prev) {
+        byDay.set(day, { date: day, deep, core, rem, awake, total, bedtime, wake });
+      } else {
+        prev.deep += deep;
+        prev.core += core;
+        prev.rem += rem;
+        prev.awake += awake;
+        prev.total += total;
+        if (bedtime && (!prev.bedtime || bedtime < prev.bedtime)) prev.bedtime = bedtime;
+        if (wake && (!prev.wake || wake > prev.wake)) prev.wake = wake;
+      }
     }
-    return out.sort((a, b) => a.date.localeCompare(b.date));
+    return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
   }, [data]);
 
   const [selectedDate, setSelectedDate] = useState<string>("");
@@ -111,35 +121,19 @@ export function AppleHealthSleep({ data, dimensions }: WidgetRenderProps) {
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
       {/* Header with date navigation + bedtime/wake range */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => canPrev && setSelectedDate(nights[selectedIdx - 1]!.date)}
-          disabled={!canPrev}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex flex-col items-center min-w-0 px-1">
-          <div className="flex items-center gap-2 text-base text-surface-100 font-medium">
-            <Moon size={20} className="text-indigo-400" />
-            <span>{formatDateLabel(selected.date)}</span>
-          </div>
-          {(selected.bedtime || selected.wake) && (
-            <div className="text-xs text-surface-400 tabular-nums mt-0.5">
-              {formatClockTime(selected.bedtime)} → {formatClockTime(selected.wake)}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => canNext && setSelectedDate(nights[selectedIdx + 1]!.date)}
-          disabled={!canNext}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      <DateNavHeader
+        icon={<Moon size={20} className="text-indigo-400" />}
+        label={formatDateLabel(selected.date)}
+        sub={
+          selected.bedtime || selected.wake
+            ? `${formatClockTime(selected.bedtime)} → ${formatClockTime(selected.wake)}`
+            : undefined
+        }
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={() => setSelectedDate(nights[selectedIdx - 1]!.date)}
+        onNext={() => setSelectedDate(nights[selectedIdx + 1]!.date)}
+      />
 
       {/* Hero: total sleep with delta vs 7-day avg */}
       <div className="flex flex-col items-center gap-1 flex-shrink-0">
@@ -248,70 +242,3 @@ export function AppleHealthSleep({ data, dimensions }: WidgetRenderProps) {
   );
 }
 
-/** Compact stage breakdown cell: label, % of total, hours, colored bar,
- *  optional "on target" status (for REM and Deep which have target windows). */
-function StageStat({
-  label,
-  hours,
-  total,
-  color,
-  bar,
-  targetMin,
-  targetMax,
-}: {
-  label: string;
-  hours: number;
-  total: number;
-  color: string;
-  bar: string;
-  targetMin?: number;
-  targetMax?: number;
-}) {
-  const pct = total > 0 ? (hours / total) * 100 : 0;
-  let status: { label: string; tone: string } | null = null;
-  if (targetMin != null && targetMax != null && total > 0) {
-    if (pct < targetMin) status = { label: "Low", tone: "text-amber-400" };
-    else if (pct > targetMax) status = { label: "High", tone: "text-amber-400" };
-    else status = { label: "On target", tone: "text-emerald-400" };
-  }
-  return (
-    <div className="flex flex-col rounded-md bg-surface-800/40 py-2 px-2">
-      <div className="flex items-baseline justify-between">
-        <span className="text-xs text-surface-300 font-medium">{label}</span>
-        <span className="text-xs text-surface-400 tabular-nums">
-          {total > 0 ? `${Math.round(pct)}%` : "—"}
-        </span>
-      </div>
-      <div className={cn("text-xl tabular-nums font-light leading-none mt-1", color)}>
-        {formatHoursShort(hours)}
-      </div>
-      <div className="mt-2 h-1.5 rounded-full bg-surface-700/60 overflow-hidden">
-        <div
-          className="h-full rounded-full"
-          style={{ width: `${Math.min(100, pct)}%`, backgroundColor: bar }}
-        />
-      </div>
-      {status && (
-        <div className={cn("text-xs mt-1 font-medium", status.tone)}>
-          {status.label}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function formatDateLabel(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const date = new Date(y, m - 1, d);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.round((date.getTime() - today.getTime()) / 86400000);
-  if (diffDays === 0) return "Last night";
-  if (diffDays === -1) return "Yesterday";
-  return date.toLocaleDateString([], {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}

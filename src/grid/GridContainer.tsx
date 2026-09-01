@@ -136,8 +136,12 @@ export function GridContainer() {
           width={width}
           className="layout"
           layouts={layouts}
-          breakpoints={{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }}
-          cols={{ lg: gridConfig.columns, md: 8, sm: 4, xs: 2, xxs: 1 }}
+          // Single breakpoint on purpose: layouts are only persisted for one
+          // column count, so letting RGL derive md/sm layouts at narrow widths
+          // would fire onLayoutChange with derived coords and overwrite the
+          // user's saved layout. The grid scales via column width instead.
+          breakpoints={{ lg: 0 }}
+          cols={{ lg: gridConfig.columns }}
           rowHeight={gridConfig.rowHeight}
           margin={[gridConfig.margin[0], gridConfig.margin[1]]}
           containerPadding={[gridConfig.containerPadding[0], gridConfig.containerPadding[1]]}

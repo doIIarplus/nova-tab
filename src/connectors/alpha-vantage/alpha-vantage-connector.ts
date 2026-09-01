@@ -86,6 +86,11 @@ export class AlphaVantageConnector extends BaseConnector {
       if (json["Note"]) {
         return this.error("RATE_LIMITED", json["Note"]);
       }
+      // Newer Alpha Vantage responses report daily-quota exhaustion under
+      // an "Information" key (HTTP 200) instead of "Note".
+      if (json["Information"]) {
+        return this.error("RATE_LIMITED", json["Information"]);
+      }
 
       // Find the time series key (varies by function)
       const tsKey = Object.keys(json).find((k) => k.includes("Time Series"));

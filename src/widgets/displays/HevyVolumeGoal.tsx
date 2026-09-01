@@ -1,5 +1,8 @@
 import { useMemo } from "react";
+import { Target } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 import {
   groupByWorkout,
   groupByWeek,
@@ -17,6 +20,7 @@ import {
  * - `weekStartsOn` (0=Sun, 1=Mon, default 1)
  */
 export function HevyVolumeGoal({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const volumeGoal = Math.max(1, Number(options.volumeGoal ?? 20000) || 20000);
   const workoutsGoal = Math.max(1, Number(options.workoutsGoal ?? 3) || 3);
   const weekStartsOn = (Number(options.weekStartsOn ?? 1) === 0 ? 0 : 1) as 0 | 1;
@@ -40,9 +44,11 @@ export function HevyVolumeGoal({ data, options }: WidgetRenderProps) {
 
   if (!data) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No data — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Target}
+        title="No data"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -63,7 +69,7 @@ export function HevyVolumeGoal({ data, options }: WidgetRenderProps) {
       <div className="text-xs text-surface-400 tabular-nums font-medium">{weekLabel}</div>
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size}>
-          <circle cx={center} cy={center} r={outerR} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={stroke} />
+          <circle cx={center} cy={center} r={outerR} fill="none" stroke="var(--color-surface-800)" strokeWidth={stroke} />
           <circle
             cx={center}
             cy={center}
@@ -75,13 +81,13 @@ export function HevyVolumeGoal({ data, options }: WidgetRenderProps) {
             strokeLinecap="round"
             transform={`rotate(-90 ${center} ${center})`}
           />
-          <circle cx={center} cy={center} r={innerR} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={stroke} />
+          <circle cx={center} cy={center} r={innerR} fill="none" stroke="var(--color-surface-800)" strokeWidth={stroke} />
           <circle
             cx={center}
             cy={center}
             r={innerR}
             fill="none"
-            stroke="#22c55e"
+            stroke={chart.positive}
             strokeWidth={stroke}
             strokeDasharray={`${innerC * woPct} ${innerC}`}
             strokeLinecap="round"
@@ -99,7 +105,7 @@ export function HevyVolumeGoal({ data, options }: WidgetRenderProps) {
           {volume.toLocaleString()} / {volumeGoal.toLocaleString()} {unit}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500" />
+          <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: chart.positive }} />
           {workouts} / {workoutsGoal} workouts
         </span>
       </div>

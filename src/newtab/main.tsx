@@ -5,9 +5,11 @@ import { migrateSyncToLocal } from "@/core/storage/chrome-storage.js";
 import App from "./App.js";
 import "../index.css";
 
-// One-time migration: widget store moved from sync → local to avoid 8KB quota limit.
-// Runs before React mounts so data is in place when Zustand hydrates.
+// One-time migration: widget and connector stores moved from sync → local to
+// avoid the 8KB per-item quota. Runs before React mounts so data is in place
+// when Zustand hydrates.
 migrateSyncToLocal("nova-tab-widgets");
+migrateSyncToLocal("nova-tab-connectors");
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,16 +20,23 @@ const queryClient = new QueryClient({
   },
 });
 
-// Invalidate widget-data queries when service worker writes new data
+// Invalidate widget-data queries when the service worker writes new data.
+// Scoped per connector instance: only queries reading the changed dataset
+// re-run, instead of every data widget on the page.
 if (typeof chrome !== "undefined" && chrome.storage) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
-    for (const key of Object.keys(changes)) {
-      if (key.startsWith("data:")) {
-        queryClient.invalidateQueries({ queryKey: ["widget-data"] });
-        break;
-      }
-    }
+    const changedInstances = Object.keys(changes)
+      .filter((key) => key.startsWith("data:"))
+      .map((key) => key.slice("data:".length));
+    if (changedInstances.length === 0) return;
+    const changed = new Set(changedInstances);
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey[0] === "widget-data" &&
+        typeof query.queryKey[2] === "string" &&
+        changed.has(query.queryKey[2]),
+    });
   });
 }
 

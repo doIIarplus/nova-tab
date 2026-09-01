@@ -9,9 +9,12 @@ import {
   CartesianGrid,
   ReferenceDot,
 } from "recharts";
-import { Trophy } from "lucide-react";
+import { Trophy, TrendingUp } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { groupByExercise, formatShort } from "./hevy-shared.js";
+import { useChartColors } from "./useChartColors.js";
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Best-set est-1RM trend for a single exercise. Defaults to the most-frequent
@@ -24,6 +27,7 @@ import { groupByExercise, formatShort } from "./hevy-shared.js";
  * - `showRollingAvg` (default true)
  */
 export function HevyExercise1RMTrend({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const requested = (options.exercise as string) || "";
   const windowDays = Math.max(7, Number(options.windowDays ?? 180) || 180);
   const showRolling = options.showRollingAvg !== false;
@@ -88,9 +92,11 @@ export function HevyExercise1RMTrend({ data, options }: WidgetRenderProps) {
 
   if (!data || points.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No 1RM data — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={TrendingUp}
+        title="No 1RM data"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -115,37 +121,36 @@ export function HevyExercise1RMTrend({ data, options }: WidgetRenderProps) {
       <div className="flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={points} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+            <CartesianGrid stroke={chart.grid} vertical={false} />
             <XAxis
               dataKey="date"
-              tick={{ fontSize: 11, fill: "var(--color-surface-400)" }}
-              stroke="rgba(255,255,255,0.1)"
+              tick={chart.tick}
+              stroke={chart.axisLine.stroke}
               tickFormatter={(d: string) => formatShort(d).split(",")[0] ?? d}
             />
-            <YAxis tick={{ fontSize: 11, fill: "var(--color-surface-400)" }} stroke="rgba(255,255,255,0.1)" domain={["auto", "auto"]} />
+            <YAxis tick={chart.tick} stroke={chart.axisLine.stroke} domain={["auto", "auto"]} />
             <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-surface-900)",
-                border: "1px solid var(--color-surface-700)",
-                borderRadius: 6,
-                fontSize: 12,
-              }}
-              labelFormatter={(d) => formatShort(String(d ?? ""))}
+              content={
+                <ChartTooltip
+                  labelFormatter={(d) => formatShort(String(d ?? ""))}
+                  valueFormatter={(v) => `${v} ${unit}`}
+                />
+              }
             />
-            <Line type="monotone" dataKey="e1rm" stroke="var(--color-accent-500)" strokeWidth={2} dot={{ r: 3, fill: "var(--color-accent-500)" }} />
+            <Line type="monotone" dataKey="e1rm" name="est 1RM" stroke={chart.accent} strokeWidth={2} dot={{ r: 3, fill: chart.accent }} />
             {showRolling && (
-              <Line type="monotone" dataKey="rolling" stroke="var(--color-surface-400)" strokeDasharray="4 3" strokeWidth={1.5} dot={false} />
+              <Line type="monotone" dataKey="rolling" name="rolling avg" stroke={chart.tick.fill} strokeDasharray="4 3" strokeWidth={1.5} dot={false} />
             )}
             {points.map((p) =>
               prDates.has(p.date) ? (
-                <ReferenceDot key={p.date} x={p.date} y={p.e1rm} r={5} fill="#fbbf24" stroke="none" />
+                <ReferenceDot key={p.date} x={p.date} y={p.e1rm} r={5} fill={chart.warning} stroke="none" />
               ) : null,
             )}
           </LineChart>
         </ResponsiveContainer>
       </div>
       <div className="flex items-center gap-1 text-xs text-amber-400 font-medium flex-shrink-0">
-        <Trophy size={11} className="fill-amber-400" /> {prDates.size} PR{prDates.size === 1 ? "" : "s"} in window
+        <Trophy size={14} className="fill-amber-400" /> {prDates.size} PR{prDates.size === 1 ? "" : "s"} in window
       </div>
     </div>
   );

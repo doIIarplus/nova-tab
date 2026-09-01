@@ -16,11 +16,15 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
     | { min: number | null; max: number | null; color: string }[]
     | undefined;
 
-  const rawValue = data?.rows[0]?.[valueField] ?? 0;
-  const numValue = Number(rawValue) || 0;
+  // Distinguish "no data yet" from a genuine zero — never fabricate a 0.
+  const rawValue = data?.rows[0]?.[valueField];
+  const hasValue = rawValue != null && rawValue !== "" && !isNaN(Number(rawValue));
+  const numValue = hasValue ? Number(rawValue) : 0;
 
   let displayValue: string;
-  if (format === "currency") {
+  if (!hasValue) {
+    displayValue = "—";
+  } else if (format === "currency") {
     displayValue = numValue.toLocaleString(undefined, {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
@@ -34,7 +38,7 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
     });
   }
 
-  const thresholdColor = colorThresholds?.find((t) => {
+  const thresholdColor = !hasValue ? undefined : colorThresholds?.find((t) => {
     const aboveMin = t.min === null || numValue >= t.min;
     const belowMax = t.max === null || numValue <= t.max;
     return aboveMin && belowMax;
@@ -71,12 +75,21 @@ export function NumberCard({ data, options }: WidgetRenderProps) {
         </div>
       )}
       <div
-        className={cn("text-4xl font-semibold tracking-tight relative", !thresholdColor && "text-surface-100")}
+        className={cn(
+          "text-4xl font-light tabular-nums tracking-tight relative",
+          !thresholdColor && (hasValue ? "text-surface-100" : "text-surface-500"),
+        )}
         style={thresholdColor ? { color: thresholdColor } : undefined}
       >
-        {prefix}
-        {displayValue}
-        {suffix}
+        {hasValue ? (
+          <>
+            {prefix}
+            {displayValue}
+            {suffix}
+          </>
+        ) : (
+          displayValue
+        )}
       </div>
       {subtitle && (
         <p className="text-sm text-surface-400 relative">{subtitle}</p>

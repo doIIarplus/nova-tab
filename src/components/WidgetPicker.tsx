@@ -23,6 +23,26 @@ interface WidgetTemplate {
   create: (pageId: string) => WidgetConfig;
 }
 
+/**
+ * Every display type with its human label and category, derived from the
+ * template list so the settings panel's Display Type picker can't drift out
+ * of sync with what the picker offers. Template ids match displayTypeIds.
+ */
+export function getDisplayTypeOptions(): {
+  value: string;
+  label: string;
+  category: string;
+}[] {
+  const seen = new Set<string>();
+  const out: { value: string; label: string; category: string }[] = [];
+  for (const t of templates) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    out.push({ value: t.id, label: t.label, category: t.category });
+  }
+  return out;
+}
+
 function makeWidget(
   pageId: string,
   overrides: Partial<WidgetConfig> & { displayTypeId: string; title: string },

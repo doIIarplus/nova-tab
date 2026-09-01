@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Trophy, TrendingUp, Sparkles } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { isoDay, formatShort, formatRelative } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * PR leaderboard driven by estimated 1RM. Expects Hevy connector in "sets"
@@ -92,8 +93,14 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - recentDays);
     const cutoffStr = isoDay(cutoff);
+    // bestDate is a full ISO timestamp (UTC) — compare by local day key so a
+    // late-evening PR isn't shifted across the cutoff by timezone offset.
     return prs
-      .filter((p) => p.bestDate >= cutoffStr)
+      .filter((p) => {
+        const d = new Date(p.bestDate);
+        const dayKey = isNaN(d.getTime()) ? p.bestDate.slice(0, 10) : isoDay(d);
+        return dayKey >= cutoffStr;
+      })
       .sort((a, b) => b.bestDate.localeCompare(a.bestDate));
   }, [prs, recentDays]);
 
@@ -101,9 +108,11 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
 
   if (!data || prs.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No PR data — bind Hevy connector (sets mode)
-      </div>
+      <EmptyState
+        icon={Trophy}
+        title="No PR data"
+        hint="Bind the Hevy connector (sets mode) in widget settings"
+      />
     );
   }
 

@@ -1,13 +1,19 @@
 import { useMemo } from "react";
+import { LayoutGrid } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function HeatmapDisplay({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={LayoutGrid}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 
@@ -48,18 +54,13 @@ export function HeatmapDisplay({ data, options }: WidgetRenderProps) {
     const ratio = Math.max(0, Math.min(1, (value - minVal) / range));
     const alpha = 0.1 + ratio * 0.8;
 
-    switch (colorScale) {
-      case "green":
-        return `rgba(34, 197, 94, ${alpha})`;
-      case "red":
-        return `rgba(239, 68, 68, ${alpha})`;
-      case "purple":
-        return `rgba(139, 92, 246, ${alpha})`;
-      case "orange":
-        return `rgba(249, 115, 22, ${alpha})`;
-      default:
-        return `rgba(99, 102, 241, ${alpha})`;
-    }
+    const base =
+      colorScale === "green" ? chart.positive
+        : colorScale === "red" ? chart.negative
+          : colorScale === "orange" ? chart.warning
+            : colorScale === "purple" ? (chart.palette[5] ?? chart.accent)
+              : chart.accent;
+    return `color-mix(in oklab, ${base} ${Math.round(alpha * 100)}%, transparent)`;
   };
 
   return (

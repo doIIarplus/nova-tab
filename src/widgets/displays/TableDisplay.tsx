@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
-import { ArrowUp, ArrowDown } from "lucide-react";
+import { ArrowUp, ArrowDown, Table2 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { EmptyState } from "./EmptyState.js";
 
 type SortState = { field: string; direction: "asc" | "desc" } | null;
 
@@ -12,9 +13,11 @@ export function TableDisplay({ data, options }: WidgetRenderProps) {
 
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={Table2}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 

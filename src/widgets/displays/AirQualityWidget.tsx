@@ -1,5 +1,7 @@
+import { Wind } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
+import { EmptyState } from "./EmptyState.js";
 
 interface AqiCategory {
   label: string;
@@ -27,9 +29,11 @@ function getCategory(aqi: number): AqiCategory {
 export function AirQualityWidget({ data }: WidgetRenderProps) {
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No air quality data — connect an AirNow source
-      </div>
+      <EmptyState
+        icon={Wind}
+        title="No air quality data"
+        hint="Connect an AirNow source"
+      />
     );
   }
 

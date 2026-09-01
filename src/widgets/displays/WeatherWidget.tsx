@@ -4,6 +4,7 @@ import {
   CloudFog, Wind, Droplets, Thermometer, Eye,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { EmptyState } from "./EmptyState.js";
 
 /** Map WMO weather codes to icons and categories */
 function weatherIcon(code: number | null, isDay: boolean | null, size = 28) {
@@ -25,9 +26,11 @@ function weatherIcon(code: number | null, isDay: boolean | null, size = 28) {
 export function WeatherWidget({ data, options, onUpdateOption }: WidgetRenderProps) {
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No weather data — connect an Open-Meteo source
-      </div>
+      <EmptyState
+        icon={Cloud}
+        title="No weather data"
+        hint="Connect an Open-Meteo source"
+      />
     );
   }
 

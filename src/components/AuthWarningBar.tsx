@@ -15,13 +15,33 @@ interface BrokenInstance {
 }
 
 const DATA_PREFIX = "data:";
+const DISMISS_KEY = "nova-auth-warning-dismissed";
+
+function readDismissed(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISMISS_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissed(ids: Set<string>) {
+  try {
+    localStorage.setItem(DISMISS_KEY, JSON.stringify([...ids]));
+  } catch {
+    // non-fatal — dismissal just won't survive the tab
+  }
+}
 
 export function AuthWarningBar() {
   const instances = useConnectorStore((s) => s.instances);
   const addToast = useToastStore((s) => s.addToast);
   const [broken, setBroken] = useState<BrokenInstance[]>([]);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  // Dismissals persist across tab opens; a dismissal is cleared once the
+  // connector recovers, so a future auth break alerts again.
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(readDismissed);
 
   const refresh = useCallback(async () => {
     const next: BrokenInstance[] = [];
@@ -41,6 +61,12 @@ export function AuthWarningBar() {
       });
     }
     setBroken(next);
+    setDismissedIds((prev) => {
+      const brokenIds = new Set(next.map((b) => b.instance.instanceId));
+      const pruned = new Set([...prev].filter((id) => brokenIds.has(id)));
+      if (pruned.size !== prev.size) writeDismissed(pruned);
+      return pruned;
+    });
   }, [instances]);
 
   useEffect(() => {
@@ -142,15 +168,29 @@ export function AuthWarningBar() {
                     {reconnectingId === b.instance.instanceId ? "…" : "Reconnect"}
                   </button>
                 ) : (
-                  <span className="text-xs text-red-200/70">
-                    Open Data menu to fix
-                  </span>
+                  <button
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent("nova:open-connector-manager", {
+                          detail: { instanceId: b.instance.instanceId },
+                        }),
+                      )
+                    }
+                    className={cn(
+                      "flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium",
+                      "text-red-50 bg-red-500/40 hover:bg-red-500/60",
+                      "transition-colors cursor-pointer",
+                    )}
+                  >
+                    Fix
+                  </button>
                 )}
                 <button
                   onClick={() =>
                     setDismissedIds((s) => {
                       const n = new Set(s);
                       n.add(b.instance.instanceId);
+                      writeDismissed(n);
                       return n;
                     })
                   }

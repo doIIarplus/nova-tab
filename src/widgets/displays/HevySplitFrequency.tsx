@@ -1,7 +1,9 @@
 import { useMemo } from "react";
+import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import { groupByWorkout, groupByWeek, weekStartIso } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Per-split session count for the current week, with a 4-week mini-trend.
@@ -49,9 +51,11 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
 
   if (!data || splits.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No splits — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No splits"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 

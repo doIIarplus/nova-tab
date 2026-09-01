@@ -10,18 +10,21 @@ import {
   ResponsiveContainer,
   LabelList,
 } from "recharts";
+import { BarChart3 } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { useChartColors } from "./useChartColors.js";
-
-const DEFAULT_COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function BarChartDisplay({ data, options }: WidgetRenderProps) {
   const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={BarChart3}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 
@@ -29,7 +32,7 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
   // Support both single yField (legacy) and yFields array
   const yFields: string[] = (options.yFields as string[])
     ?? (options.yField ? [options.yField as string] : [Object.keys(data.fields)[1] ?? ""]);
-  const colors = (options.colors as string[]) ?? (options.color ? [options.color as string] : DEFAULT_COLORS);
+  const colors = (options.colors as string[]) ?? (options.color ? [options.color as string] : chart.palette);
   const barMode = (options.barMode as string) ?? "grouped";
   const showDataLabels = (options.showDataLabels as boolean) ?? false;
   const showLegend = (options.showLegend as boolean) ?? yFields.length > 1;
@@ -85,7 +88,7 @@ export function BarChartDisplay({ data, options }: WidgetRenderProps) {
                 width={40}
               />
             )}
-            <Tooltip contentStyle={chart.tooltip} />
+            <Tooltip content={<ChartTooltip />} />
             {showLegend && (
               <Legend wrapperStyle={chart.legend} />
             )}

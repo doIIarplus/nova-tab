@@ -1,6 +1,9 @@
 import { useMemo } from "react";
+import { CalendarDays } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { isoDay, alphaColor, computeWorkoutStreak } from "./hevy-shared.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * GitHub contributions-style workout heatmap. One cell per day, colored by
@@ -14,13 +17,14 @@ import { isoDay, alphaColor, computeWorkoutStreak } from "./hevy-shared.js";
  * - `dateField`      (string) — default "date"
  * - `intensityField` (string) — default "" which means "1 per row"
  * - `weeks`          (number) — trailing weeks to show, default 26
- * - `color`          (string) — base color hex, default "#22c55e"
+ * - `color`          (string) — base color hex, defaults to the theme positive green
  */
 export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRenderProps) {
+  const chart = useChartColors();
   const dateField = (options.dateField as string) || "date";
   const intensityField = (options.intensityField as string) || "";
   const weeks = Number(options.weeks ?? 26) || 26;
-  const color = (options.color as string) || "#22c55e";
+  const color = (options.color as string) || chart.positive;
 
   const byDay = useMemo(() => {
     const out = new Map<string, { count: number; intensity: number }>();
@@ -87,9 +91,11 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
 
   if (!data || byDay.size === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No workouts in range
-      </div>
+      <EmptyState
+        icon={CalendarDays}
+        title="No workouts in range"
+        hint="Bind a connector with workout data in widget settings"
+      />
     );
   }
 
@@ -180,18 +186,18 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
               >
                 {week.map((cell) => {
                   const frac = cell.intensity > 0 ? cell.intensity / grid.maxIntensity : 0;
-                  const bg = cell.count === 0
-                    ? "rgba(255,255,255,0.04)"
-                    : alphaColor(color, 0.25 + frac * 0.75);
                   return (
                     <div
                       key={cell.day}
-                      className="rounded-[2px]"
+                      className={cell.count === 0 ? "rounded-[2px] bg-surface-800/50" : "rounded-[2px]"}
                       style={{
                         width: cellSize,
                         height: cellSize,
-                        backgroundColor: bg,
-                        boxShadow: cell.isToday ? "inset 0 0 0 1px rgba(255,255,255,0.6)" : undefined,
+                        backgroundColor:
+                          cell.count === 0 ? undefined : alphaColor(color, 0.25 + frac * 0.75),
+                        boxShadow: cell.isToday
+                          ? "inset 0 0 0 1px var(--color-surface-300)"
+                          : undefined,
                       }}
                       title={`${cell.day}${cell.count > 0 ? ` · ${cell.count} workout${cell.count > 1 ? "s" : ""}` : " · rest"}`}
                     />
@@ -209,12 +215,11 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
         {[0, 0.3, 0.55, 0.8, 1].map((f, i) => (
           <span
             key={i}
-            className="inline-block rounded-[2px]"
+            className={f === 0 ? "inline-block rounded-[2px] bg-surface-800/50" : "inline-block rounded-[2px]"}
             style={{
               width: 10,
               height: 10,
-              backgroundColor:
-                f === 0 ? "rgba(255,255,255,0.04)" : alphaColor(color, 0.25 + f * 0.75),
+              backgroundColor: f === 0 ? undefined : alphaColor(color, 0.25 + f * 0.75),
             }}
           />
         ))}

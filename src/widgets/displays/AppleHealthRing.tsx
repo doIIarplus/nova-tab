@@ -1,7 +1,13 @@
 import { useMemo, useState, useEffect } from "react";
-import { ChevronLeft, ChevronRight, Flame, Activity, Clock, Zap } from "lucide-react";
+import { Flame, Activity, Clock, Zap } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { computeDailyStreak, ACTIVITY_RING_COLORS } from "./health-helpers.js";
+import {
+  computeDailyStreak,
+  ACTIVITY_RING_COLORS,
+  DateNavHeader,
+  formatDateLabel,
+} from "./health-helpers.js";
+import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
 /**
@@ -87,9 +93,11 @@ export function AppleHealthRing({ data, options, dimensions }: WidgetRenderProps
 
   if (!data || days.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No activity data — bind Apple Health (active_energy / apple_exercise_time / apple_stand_hour)
-      </div>
+      <EmptyState
+        icon={Activity}
+        title="No activity data"
+        hint="Bind Apple Health (active_energy / apple_exercise_time / apple_stand_hour)"
+      />
     );
   }
 
@@ -126,40 +134,25 @@ export function AppleHealthRing({ data, options, dimensions }: WidgetRenderProps
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
       {/* Date picker + streak badge */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => canPrev && setSelectedDate(days[safeIdx - 1]!.date)}
-          disabled={!canPrev}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex flex-col items-center min-w-0 px-1">
-          <span className="text-base text-surface-100 font-medium">
-            {formatDateLabel(current.date)}
-          </span>
-          {moveStreak > 1 && (
-            <span className="inline-flex items-center gap-1 text-xs text-orange-400 font-semibold mt-0.5">
+      <DateNavHeader
+        label={formatDateLabel(current.date)}
+        sub={
+          moveStreak > 1 ? (
+            <span className="inline-flex items-center gap-1 text-xs text-orange-400 font-semibold">
               <Zap size={12} className="fill-current" />
               {moveStreak}-day move streak
             </span>
-          )}
-          {allThreeToday && moveStreak <= 1 && (
-            <span className="text-xs text-emerald-400 font-semibold mt-0.5">
+          ) : allThreeToday ? (
+            <span className="text-xs text-emerald-400 font-semibold">
               All rings closed
             </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => canNext && setSelectedDate(days[safeIdx + 1]!.date)}
-          disabled={!canNext}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+          ) : undefined
+        }
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={() => setSelectedDate(days[safeIdx - 1]!.date)}
+        onNext={() => setSelectedDate(days[safeIdx + 1]!.date)}
+      />
 
       {/* Three rings */}
       {totalSize > 40 && (
@@ -394,21 +387,4 @@ function RingStat({
       </span>
     </div>
   );
-}
-
-function formatDateLabel(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const date = new Date(y, m - 1, d);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.round((date.getTime() - today.getTime()) / 86400000);
-  const pretty = date.toLocaleDateString([], {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-  if (diffDays === 0) return `Today · ${pretty}`;
-  if (diffDays === -1) return `Yesterday · ${pretty}`;
-  return pretty;
 }

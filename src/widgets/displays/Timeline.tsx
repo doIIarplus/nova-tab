@@ -1,13 +1,19 @@
 import { format, isToday, isTomorrow, parseISO } from "date-fns";
+import { CalendarClock } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function Timeline({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        {(options.emptyMessage as string) ?? "No upcoming items"}
-      </div>
+      <EmptyState
+        icon={CalendarClock}
+        title={(options.emptyMessage as string) ?? "No upcoming items"}
+        hint="Link a calendar or tasks data source in widget settings"
+      />
     );
   }
 
@@ -47,7 +53,7 @@ export function Timeline({ data, options }: WidgetRenderProps) {
               const category = categoryField
                 ? String(row[categoryField] ?? "")
                 : "";
-              const color = categoryColors[category] ?? "#6366f1";
+              const color = categoryColors[category] ?? chart.accent;
               const timeStr = row[startField] ? String(row[startField]) : "";
               const d = timeStr ? new Date(timeStr) : null;
               const time = d && !isNaN(d.getTime()) ? format(d, "h:mm a") : "";

@@ -7,6 +7,7 @@ import {
   weekStartIso,
   computeWeeklyStreak,
 } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Streak / consistency stats: current weekly streak (consecutive weeks
@@ -46,9 +47,11 @@ export function HevyStreak({ data, options }: WidgetRenderProps) {
 
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No streak data — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Flame}
+        title="No streak data"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 

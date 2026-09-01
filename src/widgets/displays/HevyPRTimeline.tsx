@@ -4,6 +4,7 @@ import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import { computeExercisePRs, formatShort, type PRRecord } from "./hevy-shared.js";
 import { ExerciseDetailModal } from "./HevyExerciseDetail.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Reverse-chronological feed of new all-time PRs (1RM, volume, reps). Click
@@ -36,9 +37,11 @@ export function HevyPRTimeline({ data, options }: WidgetRenderProps) {
 
   if (!data || prs.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No PRs in last {windowDays}d
-      </div>
+      <EmptyState
+        icon={Trophy}
+        title={`No PRs in last ${windowDays}d`}
+        hint="Bind the Hevy connector (sets mode) in widget settings"
+      />
     );
   }
 
@@ -65,7 +68,7 @@ export function HevyPRTimeline({ data, options }: WidgetRenderProps) {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm text-surface-100 font-medium truncate">{pr.exercise}</div>
                   <div className="text-xs text-surface-400 tabular-nums">
-                    <span className={cn("uppercase tracking-tight font-semibold", typeColor(pr.type))}>{pr.type}</span>
+                    <span className={cn("font-semibold", typeColor(pr.type))}>{typeLabel(pr.type)}</span>
                     <span className="ml-2">{formatShort(pr.date)}</span>
                   </div>
                 </div>
@@ -76,7 +79,7 @@ export function HevyPRTimeline({ data, options }: WidgetRenderProps) {
                   </div>
                   {pct != null && pct > 0 && (
                     <div className="text-xs text-emerald-400 tabular-nums mt-0.5 flex items-center justify-end gap-0.5 font-medium">
-                      <TrendingUp size={10} />+{pct.toFixed(1)}%
+                      <TrendingUp size={12} />+{pct.toFixed(1)}%
                     </div>
                   )}
                 </div>
@@ -94,6 +97,12 @@ export function HevyPRTimeline({ data, options }: WidgetRenderProps) {
       )}
     </>
   );
+}
+
+function typeLabel(t: PRRecord["type"]): string {
+  if (t === "1rm") return "1RM";
+  if (t === "volume") return "Volume";
+  return "Reps";
 }
 
 function typeColor(t: PRRecord["type"]): string {

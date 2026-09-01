@@ -685,4 +685,11 @@ export interface StoredDataEntry {
    * exponential backoff. Resets to 0 on a successful fetch.
    */
   consecutiveErrors: number;
+
+  /**
+   * Unix timestamp (ms) before which the scheduler must not retry this
+   * instance after a failure. Set from `FetchError.retryAfterMs` when the API
+   * provided one, otherwise from exponential backoff. Cleared on success.
+   */
+  nextRetryAt?: number;
 }

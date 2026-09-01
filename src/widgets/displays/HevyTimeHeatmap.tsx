@@ -1,6 +1,9 @@
 import { useMemo } from "react";
+import { Clock } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { groupByWorkout, alphaColor } from "./hevy-shared.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * 24h × 7d cell grid colored by session-start frequency. Reveals when you
@@ -9,14 +12,15 @@ import { groupByWorkout, alphaColor } from "./hevy-shared.js";
  * Display options:
  * - `weekStartsOn` (0=Sun, 1=Mon, default 1)
  * - `windowDays` (default 90)
- * - `cellColor` (hex, default accent-500)
+ * - `cellColor` (hex, defaults to the theme positive green)
  */
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function HevyTimeHeatmap({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const weekStartsOn = (Number(options.weekStartsOn ?? 1) === 0 ? 0 : 1) as 0 | 1;
   const windowDays = Math.max(7, Number(options.windowDays ?? 90) || 90);
-  const cellColor = (options.cellColor as string) || "#22c55e";
+  const cellColor = (options.cellColor as string) || chart.positive;
 
   const { matrix, max, total } = useMemo(() => {
     if (!data || data.rows.length === 0) {
@@ -43,9 +47,11 @@ export function HevyTimeHeatmap({ data, options }: WidgetRenderProps) {
 
   if (!data || total === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No workout times — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Clock}
+        title="No workout times"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -73,12 +79,14 @@ export function HevyTimeHeatmap({ data, options }: WidgetRenderProps) {
               Array.from({ length: 24 }).map((_, hour) => {
                 const v = matrix[day]![hour]!;
                 const frac = max > 0 ? v / max : 0;
-                const bg = v === 0 ? "rgba(255,255,255,0.04)" : alphaColor(cellColor, 0.25 + frac * 0.75);
                 return (
                   <div
                     key={`${day}-${hour}`}
-                    className="rounded-sm"
-                    style={{ backgroundColor: bg, aspectRatio: "1 / 1" }}
+                    className={v === 0 ? "rounded-sm bg-surface-800/50" : "rounded-sm"}
+                    style={{
+                      backgroundColor: v === 0 ? undefined : alphaColor(cellColor, 0.25 + frac * 0.75),
+                      aspectRatio: "1 / 1",
+                    }}
                     title={`${DAY_LABELS[day]} ${hour}:00 — ${v} session${v === 1 ? "" : "s"}`}
                   />
                 );

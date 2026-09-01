@@ -1,5 +1,7 @@
 import { useMemo } from "react";
+import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Two stacks: (a) % of normal/warmup/dropset/failure across all sets in
@@ -49,9 +51,11 @@ export function HevySetQuality({ data, options }: WidgetRenderProps) {
 
   if (!data || total === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No sets in last {windowDays}d
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title={`No sets in last ${windowDays}d`}
+        hint="Bind the Hevy connector (sets mode) in widget settings"
+      />
     );
   }
 
@@ -75,7 +79,7 @@ export function HevySetQuality({ data, options }: WidgetRenderProps) {
             return (
               <div
                 key={t}
-                style={{ width: `${pct}%`, backgroundColor: TYPE_PALETTE[t] ?? "#6b7280" }}
+                style={{ width: `${pct}%`, backgroundColor: TYPE_PALETTE[t] ?? "var(--color-surface-500)" }}
                 title={`${t}: ${c} (${pct.toFixed(0)}%)`}
               />
             );
@@ -87,7 +91,7 @@ export function HevySetQuality({ data, options }: WidgetRenderProps) {
             if (c === 0) return null;
             return (
               <span key={t} className="inline-flex items-center gap-1 font-medium tabular-nums">
-                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: TYPE_PALETTE[t] ?? "#6b7280" }} />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: TYPE_PALETTE[t] ?? "var(--color-surface-500)" }} />
                 {t} {c}
               </span>
             );
@@ -107,7 +111,7 @@ export function HevySetQuality({ data, options }: WidgetRenderProps) {
               return (
                 <div key={b} className="flex-1 flex flex-col items-center gap-1">
                   <span className="text-xs tabular-nums text-surface-100 font-medium">{c}</span>
-                  <div className="w-full rounded-sm" style={{ height: `${pct}%`, minHeight: 3, backgroundColor: RPE_PALETTE[i] ?? "#6b7280" }} />
+                  <div className="w-full rounded-sm" style={{ height: `${pct}%`, minHeight: 3, backgroundColor: RPE_PALETTE[i] ?? "var(--color-surface-500)" }} />
                   <span className="text-xs tabular-nums text-surface-400 font-medium">@{b}</span>
                 </div>
               );

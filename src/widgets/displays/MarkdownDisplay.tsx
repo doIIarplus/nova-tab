@@ -1,5 +1,7 @@
+import { FileText } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { EmptyState } from "./EmptyState.js";
 
 const FONT_MAP: Record<string, string> = {
   sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
@@ -38,9 +40,11 @@ export function MarkdownDisplay({ data, options }: WidgetRenderProps) {
 
   if (!text) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No content
-      </div>
+      <EmptyState
+        icon={FileText}
+        title="No content"
+        hint="Link a data source or set static content in widget settings"
+      />
     );
   }
 

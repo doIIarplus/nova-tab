@@ -4,15 +4,20 @@ import {
 } from "recharts";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
-import { Moon, Activity, Zap, Heart, ChevronLeft, ChevronRight } from "lucide-react";
+import { Moon, Activity, Zap, Heart } from "lucide-react";
 import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 import {
   formatHoursShort,
   formatClockTime,
   rollingMean,
   scoreBand,
   DeltaChip,
-  formatDateLabel as formatHealthDateLabel,
+  DateNavHeader,
+  StageStat,
+  SLEEP_STAGE_COLORS,
+  SLEEP_STAGE_LABELS,
+  formatDateLabel,
 } from "./health-helpers.js";
 
 /** SVG ring gauge component */
@@ -76,19 +81,24 @@ function ScoreRing({
 export function OuraWidget({ data }: WidgetRenderProps) {
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base">
-        No Oura data — connect an Oura Ring source
-      </div>
+      <EmptyState
+        icon={Activity}
+        title="No Oura data"
+        hint="Connect an Oura Ring source"
+      />
     );
   }
 
   const fields = Object.keys(data.fields);
-  const isSleepStages = fields.includes("sleepPhases");
-  const isHeartRate = fields.includes("bpm");
+  // Prefer the `dataset` provenance column stamped by the service worker;
+  // fall back to duck-typing field names for data cached before stamping.
+  const datasetKind = String(data.rows[0]?.dataset ?? "");
+  const isHeartRate = datasetKind === "heart_rate" || fields.includes("bpm");
+  const isSleepStages = datasetKind === "sleep" || fields.includes("sleepPhases");
 
   if (isHeartRate) return <HeartRateView data={data} />;
   if (isSleepStages) return <SleepStagesView data={data} />;
-  return <DailyRollupView data={data} fields={fields} />;
+  return <DailyRollupView data={data} fields={fields} datasetKind={datasetKind} />;
 }
 
 /** Daily score + stats view for daily_sleep / daily_activity / daily_readiness.
@@ -102,13 +112,18 @@ export function OuraWidget({ data }: WidgetRenderProps) {
 function DailyRollupView({
   data,
   fields,
+  datasetKind,
 }: {
   data: NonNullable<WidgetRenderProps["data"]>;
   fields: string[];
+  datasetKind: string;
 }) {
-  const isSleep = fields.includes("totalSleep");
-  const isActivity = fields.includes("steps");
-  const isReadiness = fields.includes("recoveryIndex");
+  const isSleep =
+    datasetKind === "daily_sleep" ||
+    fields.includes("totalSleepScore") ||
+    fields.includes("totalSleep");
+  const isActivity = datasetKind === "daily_activity" || fields.includes("steps");
+  const isReadiness = datasetKind === "daily_readiness" || fields.includes("recoveryIndex");
 
   // Sort rows by date ascending so trend/baseline math is correct regardless
   // of how the connector emits them.
@@ -165,9 +180,9 @@ function DailyRollupView({
       }));
     return {
       score: rollingMean(series("score"), selectedDate),
-      totalSleep: rollingMean(series("totalSleep"), selectedDate),
-      efficiency: rollingMean(series("efficiency"), selectedDate),
-      averageHRV: rollingMean(series("averageHRV"), selectedDate),
+      totalSleepScore: rollingMean(series("totalSleepScore"), selectedDate),
+      efficiencyScore: rollingMean(series("efficiencyScore"), selectedDate),
+      restfulnessScore: rollingMean(series("restfulnessScore"), selectedDate),
       steps: rollingMean(series("steps"), selectedDate),
       activeCalories: rollingMean(series("activeCalories"), selectedDate),
       highActivity: rollingMean(series("highActivity"), selectedDate),
@@ -185,42 +200,31 @@ function DailyRollupView({
 
   const score = selected.score as number | null;
   const band = scoreBand(score);
+  const chart = useChartColors();
 
   const headerIcon =
     isSleep ? <Moon size={20} className="text-indigo-400" />
     : isActivity ? <Activity size={20} className="text-emerald-400" />
     : isReadiness ? <Zap size={20} className="text-blue-400" />
-    : null;
+    : undefined;
 
-  const ringColor = isSleep ? "#818cf8" : isActivity ? "#34d399" : "#60a5fa";
+  const ringColor = isSleep
+    ? chart.accent
+    : isActivity
+      ? chart.palette[6]!
+      : chart.palette[4]!;
 
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
       {/* Date selector */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={goPrev}
-          disabled={!canPrev}
-          title="Previous day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex items-center gap-2 text-base text-surface-100 font-medium">
-          {headerIcon}
-          <span>{selectedDate ? formatDateLabel(selectedDate) : "—"}</span>
-        </div>
-        <button
-          type="button"
-          onClick={goNext}
-          disabled={!canNext}
-          title="Next day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      <DateNavHeader
+        icon={headerIcon}
+        label={selectedDate ? formatDateLabel(selectedDate) : "—"}
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={goPrev}
+        onNext={goNext}
+      />
 
       {/* Hero: score ring + quality band + delta vs 7-day avg */}
       <div className="flex flex-col items-center gap-1 flex-shrink-0">
@@ -233,29 +237,34 @@ function DailyRollupView({
       <div className="grid grid-cols-3 gap-2 flex-shrink-0">
         {isSleep && (
           <>
+            {/* daily_sleep only carries contributor sub-scores (1–100), not
+                durations — durations live in the Sleep Stages data type. */}
             <PriorityStat
-              label="Total"
-              value={formatHoursShort(selected.totalSleep as number | null)}
-              delta={<DeltaChip current={selected.totalSleep as number | null} baseline={baseline.totalSleep} unit="h" decimals={1} />}
+              label="Sleep time"
+              value={
+                selected.totalSleepScore != null
+                  ? `${Math.round(selected.totalSleepScore as number)}`
+                  : "—"
+              }
+              delta={<DeltaChip current={selected.totalSleepScore as number | null} baseline={baseline.totalSleepScore} />}
             />
             <PriorityStat
               label="Efficiency"
               value={
-                selected.efficiency != null
-                  ? `${Math.round(selected.efficiency as number)}%`
+                selected.efficiencyScore != null
+                  ? `${Math.round(selected.efficiencyScore as number)}`
                   : "—"
               }
-              delta={<DeltaChip current={selected.efficiency as number | null} baseline={baseline.efficiency} unit="%" />}
+              delta={<DeltaChip current={selected.efficiencyScore as number | null} baseline={baseline.efficiencyScore} />}
             />
             <PriorityStat
-              label="HRV"
+              label="Restfulness"
               value={
-                selected.averageHRV != null
-                  ? `${Math.round(selected.averageHRV as number)}`
+                selected.restfulnessScore != null
+                  ? `${Math.round(selected.restfulnessScore as number)}`
                   : "—"
               }
-              unit="ms"
-              delta={<DeltaChip current={selected.averageHRV as number | null} baseline={baseline.averageHRV} unit="ms" />}
+              delta={<DeltaChip current={selected.restfulnessScore as number | null} baseline={baseline.restfulnessScore} />}
             />
           </>
         )}
@@ -347,7 +356,7 @@ function DailyRollupView({
                   )}
                   style={{
                     height: h,
-                    backgroundColor: isSelected ? ringColor : "#57534e",
+                    backgroundColor: isSelected ? ringColor : "var(--color-surface-600)",
                   }}
                   title={`${t.date}: ${t.score}`}
                 />
@@ -410,8 +419,6 @@ function toLocalDateKey(d: Date): string {
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
-
-const formatDateLabel = formatHealthDateLabel;
 
 function formatHourTick(v: number): string {
   const h = Math.floor(v / 60);
@@ -575,30 +582,14 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
   return (
     <div className="h-full flex flex-col gap-3">
       {/* Date selector */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={goPrev}
-          disabled={!canPrev}
-          title="Previous day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex items-center gap-2 text-base text-surface-100 font-medium">
-          <Heart size={20} className="text-red-400" />
-          <span>{formatDateLabel(selectedDate)}</span>
-        </div>
-        <button
-          type="button"
-          onClick={goNext}
-          disabled={!canNext}
-          title="Next day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      <DateNavHeader
+        icon={<Heart size={20} className="text-red-400" />}
+        label={formatDateLabel(selectedDate)}
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={goPrev}
+        onNext={goNext}
+      />
 
       {/* Stats: Resting (min), Avg, Peak (max) with delta vs 7-day baseline.
           For HR, lower is generally calmer/more recovered → higherIsBetter=false. */}
@@ -626,16 +617,14 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
       {/* Chart */}
       <div className="flex-1 min-h-0">
         {dayPoints.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-surface-500 text-base">
-            No readings on this day
-          </div>
+          <EmptyState icon={Heart} title="No readings on this day" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={dayPoints} margin={{ top: 6, right: 8, bottom: 2, left: 0 }}>
               <defs>
                 <linearGradient id="hrGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ef4444" stopOpacity={0.45} />
-                  <stop offset="100%" stopColor="#ef4444" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor={chart.negative} stopOpacity={0.45} />
+                  <stop offset="100%" stopColor={chart.negative} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
@@ -671,29 +660,34 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
               {baseline.avg != null && (
                 <ReferenceLine
                   y={Math.round(baseline.avg)}
-                  stroke="#94a3b8"
+                  stroke={chart.tick.fill}
                   strokeDasharray="4 4"
                   strokeOpacity={0.6}
                   strokeWidth={1}
                   label={{
                     value: "7d avg",
                     position: "right",
-                    fill: "#94a3b8",
+                    fill: chart.tick.fill,
                     fontSize: 12,
                   }}
                 />
               )}
               <Tooltip
                 content={<HeartRateTooltip />}
-                cursor={{ stroke: "#ef4444", strokeWidth: 1, strokeDasharray: "3 3" }}
+                cursor={{ stroke: chart.negative, strokeWidth: 1, strokeDasharray: "3 3" }}
               />
               <Area
                 type="monotone"
                 dataKey="bpm"
-                stroke="#ef4444"
+                stroke={chart.negative}
                 strokeWidth={1.75}
                 fill="url(#hrGradient)"
-                activeDot={{ r: 4, stroke: "#ef4444", strokeWidth: 2, fill: "#fff" }}
+                activeDot={{
+                  r: 4,
+                  stroke: chart.negative,
+                  strokeWidth: 2,
+                  fill: "var(--color-surface-50)",
+                }}
                 isAnimationActive={false}
               />
             </AreaChart>
@@ -753,17 +747,19 @@ function HRStat({
 type SleepStage = 1 | 2 | 3 | 4;
 
 const STAGE_LABEL: Record<SleepStage, string> = {
-  1: "Deep",
-  2: "Light",
-  3: "REM",
-  4: "Awake",
+  1: SLEEP_STAGE_LABELS.deep,
+  2: SLEEP_STAGE_LABELS.light,
+  3: SLEEP_STAGE_LABELS.rem,
+  4: SLEEP_STAGE_LABELS.awake,
 };
 
+/** Oura hypnogram stages mapped onto the canonical shared sleep-stage
+ *  palette (Oura "light" = SLEEP_STAGE_COLORS.light). */
 const STAGE_COLOR: Record<SleepStage, string> = {
-  1: "#3730a3", // indigo-800 — deep
-  2: "#60a5fa", // blue-400  — light
-  3: "#a855f7", // purple-500 — rem
-  4: "#f59e0b", // amber-500 — awake
+  1: SLEEP_STAGE_COLORS.deep,
+  2: SLEEP_STAGE_COLORS.light,
+  3: SLEEP_STAGE_COLORS.rem,
+  4: SLEEP_STAGE_COLORS.awake,
 };
 
 function formatClockShort(ms: number): string {
@@ -793,7 +789,7 @@ function SleepStageTooltip({ active, payload }: {
   const p = payload[0]!.payload;
   const stage = p.stage;
   const label = STAGE_LABEL[stage] ?? "";
-  const color = STAGE_COLOR[stage] ?? "#e5e7eb";
+  const color = STAGE_COLOR[stage] ?? "var(--color-surface-200)";
   return (
     <div className="rounded-lg border border-surface-700/60 bg-surface-900/95 backdrop-blur px-3 py-2 shadow-xl">
       <div className="text-sm text-surface-300 tabular-nums">{formatClockLong(p.t)}</div>
@@ -894,38 +890,19 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
   return (
     <div className="h-full flex flex-col gap-3">
       {/* Date selector */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={goPrev}
-          disabled={!canPrev}
-          title="Previous day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex flex-col items-center gap-0 min-w-0 px-1">
-          <div className="flex items-center gap-2 text-base text-surface-100 font-medium">
-            <Moon size={20} className="text-indigo-400" />
-            <span>{selectedDate ? formatDateLabel(selectedDate) : "—"}</span>
-          </div>
-          {summary?.bedtimeStart && summary?.bedtimeEnd && (
-            <div className="text-xs text-surface-400 tabular-nums mt-0.5">
-              {formatClockTime(summary.bedtimeStart as string)} →{" "}
-              {formatClockTime(summary.bedtimeEnd as string)}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={goNext}
-          disabled={!canNext}
-          title="Next day"
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      <DateNavHeader
+        icon={<Moon size={20} className="text-indigo-400" />}
+        label={selectedDate ? formatDateLabel(selectedDate) : "—"}
+        sub={
+          summary?.bedtimeStart && summary?.bedtimeEnd
+            ? `${formatClockTime(summary.bedtimeStart as string)} → ${formatClockTime(summary.bedtimeEnd as string)}`
+            : undefined
+        }
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={goPrev}
+        onNext={goNext}
+      />
 
       {/* Hero: total sleep, then three stage cards with hours + % of total.
           Target ranges per typical adult guidelines: Deep 13-23%, REM 20-25%. */}
@@ -945,46 +922,44 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
 
       {/* Stage breakdown: hours + % of total with target status pill */}
       <div className="grid grid-cols-3 gap-2 flex-shrink-0">
-        <SleepStageStat
+        <StageStat
           label="Deep"
-          hours={summary ? (summary.deepSleep as number | null) : null}
-          total={summary ? (summary.totalSleep as number | null) : null}
+          hours={((summary?.deepSleep ?? null) as number | null) ?? 0}
+          total={((summary?.totalSleep ?? null) as number | null) ?? 0}
           targetMin={13}
           targetMax={23}
           color="text-indigo-300"
-          bar="bg-indigo-500"
+          bar={SLEEP_STAGE_COLORS.deep}
         />
-        <SleepStageStat
+        <StageStat
           label="REM"
-          hours={summary ? (summary.remSleep as number | null) : null}
-          total={summary ? (summary.totalSleep as number | null) : null}
+          hours={((summary?.remSleep ?? null) as number | null) ?? 0}
+          total={((summary?.totalSleep ?? null) as number | null) ?? 0}
           targetMin={20}
           targetMax={25}
           color="text-purple-300"
-          bar="bg-purple-500"
+          bar={SLEEP_STAGE_COLORS.rem}
         />
-        <SleepStageStat
+        <StageStat
           label="Light"
-          hours={summary ? (summary.lightSleep as number | null) : null}
-          total={summary ? (summary.totalSleep as number | null) : null}
+          hours={((summary?.lightSleep ?? null) as number | null) ?? 0}
+          total={((summary?.totalSleep ?? null) as number | null) ?? 0}
           color="text-blue-300"
-          bar="bg-blue-500"
+          bar={SLEEP_STAGE_COLORS.light}
         />
       </div>
 
       {/* Hypnogram */}
       <div className="flex-1 min-h-0">
         {points.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-surface-500 text-base">
-            No sleep data on this day
-          </div>
+          <EmptyState icon={Moon} title="No sleep data on this day" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={points} margin={{ top: 6, right: 8, bottom: 2, left: 0 }}>
               <defs>
                 <linearGradient id="sleepFillGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#e0e7ff" stopOpacity={0.85} />
-                  <stop offset="100%" stopColor="#6366f1" stopOpacity={0.55} />
+                  <stop offset="0%" stopColor="var(--color-surface-100)" stopOpacity={0.85} />
+                  <stop offset="100%" stopColor={chart.accent} stopOpacity={0.55} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
@@ -1024,70 +999,21 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
               <Area
                 type="stepAfter"
                 dataKey="stage"
-                stroke="#f1f5ff"
+                stroke="var(--color-surface-50)"
                 strokeWidth={2.25}
                 fill="url(#sleepFillGrad)"
                 isAnimationActive={false}
-                activeDot={{ r: 3.5, stroke: "#f1f5ff", strokeWidth: 2, fill: "#fff" }}
+                activeDot={{
+                  r: 3.5,
+                  stroke: "var(--color-surface-50)",
+                  strokeWidth: 2,
+                  fill: "var(--color-surface-50)",
+                }}
               />
             </AreaChart>
           </ResponsiveContainer>
         )}
       </div>
-    </div>
-  );
-}
-
-/** Stage stat: hours, % of total, and a colored progress bar. If a target
- *  range is provided, a small pill shows whether the stage is below/within/
- *  above that range (useful for REM/Deep where there's a "healthy window"). */
-function SleepStageStat({
-  label,
-  hours,
-  total,
-  targetMin,
-  targetMax,
-  color,
-  bar,
-}: {
-  label: string;
-  hours: number | null;
-  total: number | null;
-  targetMin?: number;
-  targetMax?: number;
-  color: string;
-  bar: string;
-}) {
-  const pct = hours != null && total && total > 0 ? (hours / total) * 100 : null;
-  let status: { label: string; tone: string } | null = null;
-  if (pct != null && targetMin != null && targetMax != null) {
-    if (pct < targetMin) status = { label: "Low", tone: "text-amber-400" };
-    else if (pct > targetMax) status = { label: "High", tone: "text-amber-400" };
-    else status = { label: "On target", tone: "text-emerald-400" };
-  }
-  const barWidth = pct != null ? Math.min(100, pct) : 0;
-  return (
-    <div className="flex flex-col rounded-md bg-surface-800/40 py-2 px-2">
-      <div className="flex items-baseline justify-between">
-        <span className="text-xs text-surface-300 font-medium">{label}</span>
-        <span className="text-xs text-surface-400 tabular-nums">
-          {pct != null ? `${Math.round(pct)}%` : "—"}
-        </span>
-      </div>
-      <div className={cn("text-xl tabular-nums font-light leading-none mt-1", color)}>
-        {formatHoursShort(hours)}
-      </div>
-      <div className="mt-2 h-1.5 rounded-full bg-surface-700/60 overflow-hidden">
-        <div
-          className={cn("h-full rounded-full", bar)}
-          style={{ width: `${barWidth}%` }}
-        />
-      </div>
-      {status && (
-        <div className={cn("text-xs mt-1 font-medium", status.tone)}>
-          {status.label}
-        </div>
-      )}
     </div>
   );
 }

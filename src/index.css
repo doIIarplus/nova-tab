@@ -72,13 +72,46 @@ body {
 
 /* react-grid-layout overrides */
 .react-grid-item.react-grid-placeholder {
-  background-color: oklch(0.65 0.18 250 / 0.2) !important;
-  border: 2px dashed oklch(0.65 0.18 250 / 0.4) !important;
+  background-color: color-mix(in oklch, var(--color-accent-500) 20%, transparent) !important;
+  border: 2px dashed color-mix(in oklch, var(--color-accent-500) 45%, transparent) !important;
   border-radius: var(--widget-border-radius);
 }
 
+/* Resize affordance: a 24px corner target that stays invisible until the
+   widget is hovered or focused, so the grid reads clean at rest but the
+   handle is discoverable and comfortably clickable when you reach for it. */
+.react-grid-item > .react-resizable-handle {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.react-grid-item:hover > .react-resizable-handle,
+.react-grid-item:focus-within > .react-resizable-handle,
+.react-grid-item.resizing > .react-resizable-handle {
+  opacity: 1;
+}
 .react-grid-item > .react-resizable-handle::after {
-  border-color: oklch(0.55 0.03 260) !important;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--color-surface-500) !important;
+  border-bottom: 2px solid var(--color-surface-500) !important;
+  border-radius: 0 0 2px 0;
+  transition: border-color 0.15s ease;
+}
+.react-grid-item > .react-resizable-handle:hover::after,
+.react-grid-item.resizing > .react-resizable-handle::after {
+  border-right-color: var(--color-accent-500) !important;
+  border-bottom-color: var(--color-accent-500) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-grid-item > .react-resizable-handle,
+  .react-grid-item > .react-resizable-handle::after {
+    transition: none;
+  }
 }
 
 /* Transparent scrollbars — thin, only visible on hover */

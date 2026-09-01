@@ -16,21 +16,19 @@ const DATA_TYPE_ENDPOINTS: Record<string, string> = {
 };
 
 const SCHEMAS: Record<string, Record<string, DataFieldDescriptor>> = {
+  // daily_sleep is the *score* endpoint: the overall sleep score plus its
+  // contributor sub-scores, each on a 1–100 scale. It carries no durations —
+  // those live on the `sleep` (Sleep Stages) data type below.
   daily_sleep: {
     date: { type: "datetime", label: "Date" },
     score: { type: "number", label: "Sleep Score" },
-    totalSleep: { type: "number", label: "Total Sleep (hrs)" },
-    efficiency: { type: "number", label: "Sleep Efficiency %" },
-    remSleep: { type: "number", label: "REM Sleep (hrs)" },
-    deepSleep: { type: "number", label: "Deep Sleep (hrs)" },
-    lightSleep: { type: "number", label: "Light Sleep (hrs)" },
-    awakeTime: { type: "number", label: "Awake Time (hrs)" },
-    restfulness: { type: "number", label: "Restfulness" },
-    latency: { type: "number", label: "Latency (min)" },
-    averageHR: { type: "number", label: "Avg Heart Rate" },
-    lowestHR: { type: "number", label: "Lowest Heart Rate" },
-    averageHRV: { type: "number", label: "Avg HRV (ms)" },
-    respiratoryRate: { type: "number", label: "Respiratory Rate" },
+    totalSleepScore: { type: "number", label: "Total Sleep (score)" },
+    efficiencyScore: { type: "number", label: "Efficiency (score)" },
+    restfulnessScore: { type: "number", label: "Restfulness (score)" },
+    remSleepScore: { type: "number", label: "REM Sleep (score)" },
+    deepSleepScore: { type: "number", label: "Deep Sleep (score)" },
+    latencyScore: { type: "number", label: "Latency (score)" },
+    timingScore: { type: "number", label: "Timing (score)" },
   },
   daily_activity: {
     date: { type: "datetime", label: "Date" },
@@ -208,7 +206,13 @@ export class OuraConnector extends BaseConnector {
           return this.error("AUTH_EXPIRED", "Invalid or expired access token", dataType);
         }
         if (res.status === 429) {
-          return this.error("RATE_LIMITED", "Rate limit exceeded", dataType);
+          const retryAfter = parseInt(res.headers.get("Retry-After") ?? "", 10);
+          return this.error(
+            "RATE_LIMITED",
+            "Oura rate limit exceeded — will retry automatically",
+            dataType,
+            Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
+          );
         }
         if (!res.ok) {
           return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`, dataType);
@@ -261,18 +265,13 @@ export class OuraConnector extends BaseConnector {
         return {
           date: entry.day ?? "",
           score: entry.score ?? null,
-          totalSleep: secToHrs(entry.contributors?.total_sleep ?? entry.total_sleep_duration),
-          efficiency: c.efficiency ?? null,
-          remSleep: secToHrs(entry.rem_sleep_duration),
-          deepSleep: secToHrs(entry.deep_sleep_duration),
-          lightSleep: secToHrs(entry.light_sleep_duration),
-          awakeTime: secToHrs(entry.awake_time),
-          restfulness: c.restfulness ?? null,
-          latency: secToMin(entry.latency),
-          averageHR: entry.average_heart_rate ?? null,
-          lowestHR: entry.lowest_heart_rate ?? null,
-          averageHRV: entry.average_hrv ?? null,
-          respiratoryRate: entry.average_breath ?? null,
+          totalSleepScore: c.total_sleep ?? null,
+          efficiencyScore: c.efficiency ?? null,
+          restfulnessScore: c.restfulness ?? null,
+          remSleepScore: c.rem_sleep ?? null,
+          deepSleepScore: c.deep_sleep ?? null,
+          latencyScore: c.latency ?? null,
+          timingScore: c.timing ?? null,
         };
       }
       case "daily_activity":
@@ -341,12 +340,13 @@ export class OuraConnector extends BaseConnector {
     code: "AUTH_EXPIRED" | "RATE_LIMITED" | "NETWORK_ERROR" | "API_ERROR" | "CONFIG_INVALID",
     message: string,
     dataType: string,
+    retryAfterMs?: number,
   ): FetchResult {
     const schema = (SCHEMAS[dataType] ?? SCHEMAS.daily_sleep)!;
     return {
       success: false,
       data: { schemaVersion: 1, connectorTypeId: "oura", connectorInstanceId: "", fields: schema, records: [] },
-      error: { code, message },
+      error: { code, message, ...(retryAfterMs != null ? { retryAfterMs } : {}) },
       metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
     };
   }

@@ -9,8 +9,12 @@ import {
   ResponsiveContainer,
   ReferenceLine,
 } from "recharts";
+import { Scale, TrendingUp } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { rollingMean, DeltaChip, formatDateLabel } from "./health-helpers.js";
+import { useChartColors } from "./useChartColors.js";
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
 /**
@@ -28,9 +32,10 @@ import { cn } from "@/lib/cn.js";
  * - `bodyFatGoal`     (number)  — optional goal body fat % for reference line
  * - `bmiGoal`         (number)  — optional goal BMI for reference line
  * - `chartDays`       (number)  — number of days shown in chart. Default: 90
- * - `weightColor`     (string)  — hex color for weight line.     Default: "#3b82f6"
- * - `bodyFatColor`    (string)  — hex color for body fat line.   Default: "#f59e0b"
- * - `bmiColor`        (string)  — hex color for BMI line.        Default: "#8b5cf6"
+ * - `weightColor`     (string)  — color for weight line.   Default: theme palette blue
+ * - `bodyFatColor`    (string)  — color for body fat line. Default: theme warning
+ * - `bmiColor`        (string)  — color for BMI line.      Default: theme palette violet
+ * - `coachTone`       (string)  — "direct" (default) or "neutral" messaging tone
  */
 
 interface DayEntry {
@@ -62,9 +67,11 @@ export function AppleHealthBodyComp({
   const bodyFatGoal = options.bodyFatGoal != null ? Number(options.bodyFatGoal) : null;
   const bmiGoal = options.bmiGoal != null ? Number(options.bmiGoal) : null;
   const chartDays = Number(options.chartDays ?? 90) || 90;
-  const weightColor = (options.weightColor as string) || "#3b82f6";
-  const bodyFatColor = (options.bodyFatColor as string) || "#f59e0b";
-  const bmiColor = (options.bmiColor as string) || "#8b5cf6";
+  const chart = useChartColors();
+  const weightColor = (options.weightColor as string) || chart.palette[4]!;
+  const bodyFatColor = (options.bodyFatColor as string) || chart.warning;
+  const bmiColor = (options.bmiColor as string) || chart.palette[5]!;
+  const tone = (options.coachTone as string) ?? "direct";
 
   // ── Aggregate rows into per-day entries ──────────────────────
   const days = useMemo<DayEntry[]>(() => {
@@ -132,10 +139,11 @@ export function AppleHealthBodyComp({
   // ── Empty state ──────────────────────────────────────────────
   if (!data || days.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No body composition data — bind Apple Health
-        (weight_body_mass / body_fat_percentage / body_mass_index)
-      </div>
+      <EmptyState
+        icon={Scale}
+        title="No body composition data"
+        hint="Bind Apple Health (weight_body_mass / body_fat_percentage / body_mass_index)"
+      />
     );
   }
 
@@ -287,7 +295,7 @@ export function AppleHealthBodyComp({
 
       {/* ── BMI flavor text ──────────────────────────────────── */}
       {latest.bmi != null && (() => {
-        const flavor = bmiFlavor(latest.bmi);
+        const flavor = bmiFlavor(latest.bmi, tone);
         return (
           <div
             className={cn(
@@ -302,7 +310,7 @@ export function AppleHealthBodyComp({
 
       {/* ── Weekly weight trend flavor ───────────────────────── */}
       {weightWeekChange != null && (() => {
-        const flavor = weightTrendFlavor(weightWeekChange, weightUnit);
+        const flavor = weightTrendFlavor(weightWeekChange, weightUnit, tone);
         return (
           <div
             className={cn(
@@ -325,43 +333,40 @@ export function AppleHealthBodyComp({
             >
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="var(--color-surface-800)"
+                stroke={chart.grid}
                 vertical={false}
               />
               <XAxis
                 dataKey="label"
-                tick={{ fontSize: 12, fill: "var(--color-surface-500)" }}
+                tick={chart.tick}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
                 minTickGap={40}
               />
               <YAxis
-                tick={{ fontSize: 12, fill: "var(--color-surface-500)" }}
+                tick={chart.tick}
                 tickLine={false}
                 axisLine={false}
                 domain={["auto", "auto"]}
                 width={compact ? 32 : 44}
               />
               <Tooltip
-                contentStyle={{
-                  background: "var(--color-surface-900)",
-                  border: "1px solid var(--color-surface-700)",
-                  borderRadius: "8px",
-                  fontSize: 13,
-                }}
-                labelStyle={{ color: "var(--color-surface-300)" }}
-                formatter={(value) => {
-                  const n = typeof value === "number" ? value : Number(value);
-                  const display = isNaN(n)
-                    ? "—"
-                    : `${n.toFixed(active.decimals)}${active.unit ? ` ${active.unit}` : ""}`;
-                  return [display, METRIC_LABELS[activeMetric]];
-                }}
+                content={
+                  <ChartTooltip
+                    valueFormatter={(value) => {
+                      const n = typeof value === "number" ? value : Number(value);
+                      return isNaN(n)
+                        ? "—"
+                        : `${n.toFixed(active.decimals)}${active.unit ? ` ${active.unit}` : ""}`;
+                    }}
+                  />
+                }
               />
               <Line
                 type="monotone"
                 dataKey={activeMetric}
+                name={METRIC_LABELS[activeMetric]}
                 stroke={active.color}
                 strokeWidth={2}
                 dot={chartData.length <= 30}
@@ -386,9 +391,11 @@ export function AppleHealthBodyComp({
             </LineChart>
           </ResponsiveContainer>
         ) : (
-          <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-            Need at least 2 data points for trend
-          </div>
+          <EmptyState
+            icon={TrendingUp}
+            title="Not enough data for a trend"
+            hint="Need at least 2 data points"
+          />
         )}
       </div>
 
@@ -437,33 +444,100 @@ function findWeightNDaysAgo(
 }
 
 /** Weekly weight change flavor — positive = gained, negative = lost.
- *  Thresholds scale with unit (lb vs kg). */
+ *  Thresholds scale with unit (lb vs kg). `tone` picks between the default
+ *  "direct" copy and neutral, factual equivalents of the same data. */
 function weightTrendFlavor(
   change: number,
   unit: string,
+  tone = "direct",
 ): { text: string; color: string } {
   const isKg = unit.toLowerCase().startsWith("kg");
   const big = isKg ? 1.5 : 3;
   const small = isKg ? 0.5 : 1;
   const abs = Math.abs(change);
   const amount = `${abs.toFixed(1)} ${unit}`;
-  if (change <= -big) return { text: `Down ${amount} this week — melting off. Keep it up.`, color: "text-emerald-400" };
-  if (change <= -small) return { text: `Down ${amount} this week. Trending right.`, color: "text-emerald-400" };
+  const neutral = tone === "neutral";
+  if (change <= -big)
+    return {
+      text: neutral
+        ? `Down ${amount} this week — a fast rate of loss.`
+        : `Down ${amount} this week — melting off. Keep it up.`,
+      color: "text-emerald-400",
+    };
+  if (change <= -small)
+    return {
+      text: neutral
+        ? `Down ${amount} this week.`
+        : `Down ${amount} this week. Trending right.`,
+      color: "text-emerald-400",
+    };
   if (change < small) return { text: "Holding steady this week.", color: "text-surface-300" };
-  if (change < big) return { text: `Up ${amount} this week — watch the snacks.`, color: "text-amber-600" };
-  return { text: `Up ${amount} in a week, fatass. Stop eating like shit.`, color: "text-orange-400" };
+  if (change < big)
+    return {
+      text: neutral
+        ? `Up ${amount} this week.`
+        : `Up ${amount} this week — watch the snacks.`,
+      color: "text-amber-600",
+    };
+  return {
+    text: neutral
+      ? `Up ${amount} this week — a fast rate of gain.`
+      : `Up ${amount} in a week, fatass. Stop eating like shit.`,
+    color: "text-orange-400",
+  };
 }
 
-/** Flavor text + color class keyed to standard BMI categories. */
-function bmiFlavor(bmi: number): { text: string; color: string } {
-  if (bmi < 16) return { text: "Severely underweight — go see a doctor.", color: "text-red-400" };
-  if (bmi < 18.5) return { text: "Underweight. Eat a sandwich.", color: "text-amber-600" };
-  if (bmi < 25) return { text: "Dialed in. Keep it up.", color: "text-emerald-400" };
-  if (bmi < 27) return { text: "A touch soft. Hit the gym.", color: "text-amber-600" };
-  if (bmi < 30) return { text: "Overweight, fatass. Get to the gym.", color: "text-orange-400" };
-  if (bmi < 35) return { text: "Obese. Put the fork down and go lift something.", color: "text-orange-500" };
-  if (bmi < 40) return { text: "Seriously obese, fatass. The gym is calling.", color: "text-red-400" };
-  return { text: "Morbidly obese. Please, for the love of god, go to the gym.", color: "text-red-500" };
+/** Flavor text + color class keyed to standard BMI categories. `tone` picks
+ *  between the default "direct" copy and neutral, factual equivalents. */
+function bmiFlavor(bmi: number, tone = "direct"): { text: string; color: string } {
+  const neutral = tone === "neutral";
+  if (bmi < 16)
+    return {
+      text: neutral
+        ? "BMI in the severely underweight range — consider seeing a doctor."
+        : "Severely underweight — go see a doctor.",
+      color: "text-red-400",
+    };
+  if (bmi < 18.5)
+    return {
+      text: neutral ? "BMI in the underweight range." : "Underweight. Eat a sandwich.",
+      color: "text-amber-600",
+    };
+  if (bmi < 25)
+    return {
+      text: neutral ? "BMI in the healthy range." : "Dialed in. Keep it up.",
+      color: "text-emerald-400",
+    };
+  if (bmi < 27)
+    return {
+      text: neutral ? "BMI slightly above the healthy range." : "A touch soft. Hit the gym.",
+      color: "text-amber-600",
+    };
+  if (bmi < 30)
+    return {
+      text: neutral ? "BMI in the overweight range." : "Overweight, fatass. Get to the gym.",
+      color: "text-orange-400",
+    };
+  if (bmi < 35)
+    return {
+      text: neutral
+        ? "BMI in the obese range."
+        : "Obese. Put the fork down and go lift something.",
+      color: "text-orange-500",
+    };
+  if (bmi < 40)
+    return {
+      text: neutral
+        ? "BMI in the severely obese range."
+        : "Seriously obese, fatass. The gym is calling.",
+      color: "text-red-400",
+    };
+  return {
+    text: neutral
+      ? "BMI in the very high range — worth discussing with a doctor."
+      : "Morbidly obese. Please, for the love of god, go to the gym.",
+    color: "text-red-500",
+  };
 }
 
 /** "2026-04-17" → "Apr 17" */

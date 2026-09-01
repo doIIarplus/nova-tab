@@ -541,7 +541,7 @@ function EventDetailPanel({ event, onClose }: { event: CalEvent; onClose: () => 
             <div className="flex items-start gap-3">
               <User size={16} className="text-surface-500 mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs text-surface-600 uppercase tracking-wider">Organizer</p>
+                <p className="text-xs font-medium text-surface-400">Organizer</p>
                 <p className="text-sm text-surface-300">{organizer}</p>
               </div>
             </div>
@@ -552,7 +552,7 @@ function EventDetailPanel({ event, onClose }: { event: CalEvent; onClose: () => 
             <div className="flex items-start gap-3">
               <User size={16} className="text-surface-500 mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs text-surface-600 uppercase tracking-wider">Attendees</p>
+                <p className="text-xs font-medium text-surface-400">Attendees</p>
                 <p className="text-sm text-surface-400">{attendees}</p>
               </div>
             </div>
@@ -711,7 +711,7 @@ function CreateMenu() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-xs text-surface-500 uppercase tracking-wider">Start</label>
+                    <label className="text-xs font-medium text-surface-400">Start</label>
                     <input
                       type={allDay ? "date" : "datetime-local"}
                       value={allDay ? startDate.split("T")[0] : startDate}
@@ -720,7 +720,7 @@ function CreateMenu() {
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-surface-500 uppercase tracking-wider">End</label>
+                    <label className="text-xs font-medium text-surface-400">End</label>
                     <input
                       type={allDay ? "date" : "datetime-local"}
                       value={allDay ? endDate.split("T")[0] : endDate}
@@ -741,7 +741,7 @@ function CreateMenu() {
 
             {mode === "task" && (
               <div>
-                <label className="text-xs text-surface-500 uppercase tracking-wider">Due date</label>
+                <label className="text-xs font-medium text-surface-400">Due date</label>
                 <input
                   type="date"
                   value={startDate.split("T")[0]}

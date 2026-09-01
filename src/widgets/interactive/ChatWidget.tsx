@@ -50,8 +50,8 @@ const claude = new ClaudeConnector();
 
 const MODELS = [
   { id: "claude-haiku-4-5-20251001", label: "Haiku 4.5", description: "Fastest" },
-  { id: "claude-sonnet-4-6", label: "Sonnet 4.6", description: "Fast & smart" },
-  { id: "claude-opus-4-6", label: "Opus 4.6", description: "Most capable" },
+  { id: "claude-sonnet-5", label: "Sonnet 5", description: "Fast & smart" },
+  { id: "claude-opus-5", label: "Opus 5", description: "Most capable" },
 ] as const;
 
 function getStorage() {

@@ -5,8 +5,10 @@ import {
 } from "recharts";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import type { DataTable } from "@/core/types/common.js";
-import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { TrendingUp, TrendingDown, Minus, KeyRound, CandlestickChart } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 import { getCredential } from "@/core/auth/token-cache.js";
 import { useConnectorStore } from "@/stores/connector-store.js";
 
@@ -140,6 +142,7 @@ function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{
 /* ── Sub-components ── */
 
 function StockDetail({ data }: { data: StockData }) {
+  const chart = useChartColors();
   const rows = data.rows;
   const latest = rows[rows.length - 1]!;
   const previous = rows.length > 1 ? rows[rows.length - 2]! : null;
@@ -171,7 +174,7 @@ function StockDetail({ data }: { data: StockData }) {
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <div className="text-xs text-surface-400 font-medium uppercase tracking-wide">
+          <div className="text-xs text-surface-400 font-medium uppercase">
             {data.symbol}
           </div>
           <div className="text-2xl font-light tabular-nums">${price.toFixed(2)}</div>
@@ -210,10 +213,10 @@ function StockDetail({ data }: { data: StockData }) {
             <Line
               type="monotone"
               dataKey="close"
-              stroke={isUp ? "#059669" : isDown ? "#dc2626" : "#6b7280"}
+              stroke={isUp ? chart.positive : isDown ? chart.negative : chart.tick.fill}
               strokeWidth={1.5}
               dot={false}
-              activeDot={{ r: 3, strokeWidth: 0, fill: isUp ? "#059669" : isDown ? "#dc2626" : "#6b7280" }}
+              activeDot={{ r: 3, strokeWidth: 0, fill: isUp ? chart.positive : isDown ? chart.negative : chart.tick.fill }}
               isAnimationActive={false}
             />
           </LineChart>
@@ -304,18 +307,21 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
   // ── Empty states ──
   if (!pipelineStocks && avSymbols.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm text-center px-4">
-        Connect a data source with stock fields (date, close, etc.)
-        or add ticker symbols in widget settings for Alpha Vantage
-      </div>
+      <EmptyState
+        icon={CandlestickChart}
+        title="No stock data"
+        hint="Connect a data source with stock fields (date, close, etc.) or add ticker symbols in widget settings for Alpha Vantage"
+      />
     );
   }
 
   if (!pipelineStocks && avSymbols.length > 0 && !apiKey && !isLoading) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm text-center px-4">
-        API key not found — link an Alpha Vantage connector for self-fetch mode
-      </div>
+      <EmptyState
+        icon={KeyRound}
+        title="API key not found"
+        hint="Link an Alpha Vantage connector for self-fetch mode"
+      />
     );
   }
 
@@ -337,9 +343,11 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
 
   if (allStocks.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm text-center px-4">
-        No stock data available
-      </div>
+      <EmptyState
+        icon={CandlestickChart}
+        title="No stock data available"
+        hint="Link a data source or add ticker symbols in widget settings"
+      />
     );
   }
 
@@ -365,7 +373,7 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
                 key={sym}
                 onClick={() => setActiveSymbol(sym)}
                 className={cn(
-                  "px-2 py-0.5 rounded-md text-xs font-semibold uppercase tracking-wide transition-colors cursor-pointer shrink-0",
+                  "px-2 py-0.5 rounded-md text-xs font-semibold uppercase transition-colors cursor-pointer shrink-0",
                   isActive
                     ? "bg-surface-700/60 text-surface-100"
                     : "text-surface-500 hover:text-surface-300",

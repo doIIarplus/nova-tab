@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import {
-  ChevronLeft, ChevronRight, Flame, Heart, Clock,
+  Flame, Heart, Clock,
   Footprints, Bike, Waves, Dumbbell, Activity as ActivityIcon,
 } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
@@ -9,7 +9,10 @@ import {
   formatHealthDistance,
   formatPace,
   workoutIconKey,
+  DateNavHeader,
 } from "./health-helpers.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
 /**
@@ -47,6 +50,7 @@ const WORKOUT_ICONS: Record<string, React.ReactNode> = {
 };
 
 export function AppleHealthWorkoutInspector({ data }: WidgetRenderProps) {
+  const chart = useChartColors();
   const workouts = useMemo<Workout[]>(() => {
     if (!data || data.rows.length === 0) return [];
     const out: Workout[] = [];
@@ -81,9 +85,11 @@ export function AppleHealthWorkoutInspector({ data }: WidgetRenderProps) {
 
   if (!data || workouts.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No workouts — bind Apple Health workout-summary source
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No workouts"
+        hint="Bind Apple Health workout-summary source"
+      />
     );
   }
 
@@ -104,35 +110,15 @@ export function AppleHealthWorkoutInspector({ data }: WidgetRenderProps) {
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
       {/* Navigation with workout-type icon */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => canPrev && setSelectedId(workouts[safeIdx - 1]!.id)}
-          disabled={!canPrev}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex flex-col items-center min-w-0 px-1">
-          <div className="flex items-center gap-2 min-w-0">
-            {icon}
-            <span className="text-base text-surface-100 font-semibold truncate">
-              {current.name}
-            </span>
-          </div>
-          <span className="text-xs text-surface-400">
-            {formatDateTime(current.start)}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => canNext && setSelectedId(workouts[safeIdx + 1]!.id)}
-          disabled={!canNext}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      <DateNavHeader
+        icon={icon}
+        label={current.name}
+        sub={formatDateTime(current.start)}
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={() => setSelectedId(workouts[safeIdx - 1]!.id)}
+        onNext={() => setSelectedId(workouts[safeIdx + 1]!.id)}
+      />
 
       {/* Primary stats hero: duration + calories + distance (if present).
           These are the "what did I do?" numbers; HR goes to the secondary row. */}
@@ -197,7 +183,9 @@ export function AppleHealthWorkoutInspector({ data }: WidgetRenderProps) {
                   )}
                   style={{
                     height: h,
-                    backgroundColor: isSelected ? "#f97316" : "#57534e",
+                    backgroundColor: isSelected
+                      ? chart.palette[7]!
+                      : "var(--color-surface-600)",
                   }}
                   title={`${formatDateTime(w.start)}: ${Math.round(w.calories ?? 0)} kcal`}
                 />

@@ -8,6 +8,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
+import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import {
   groupByWeek,
@@ -16,6 +17,9 @@ import {
   MUSCLE_GROUP_LABELS,
   type MuscleGroup,
 } from "./hevy-shared.js";
+import { useChartColors } from "./useChartColors.js";
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Stacked bars per ISO week showing working volume by primary muscle group.
@@ -27,25 +31,8 @@ import {
  * - `volumeMetric` ("tonnage" | "sets", default "tonnage")
  * - `weekStartsOn` (0=Sun, 1=Mon, default 1)
  */
-const MUSCLE_PALETTE: Partial<Record<MuscleGroup, string>> = {
-  chest: "#ef4444",
-  back: "#3b82f6",
-  lats: "#0ea5e9",
-  traps: "#06b6d4",
-  shoulders: "#eab308",
-  biceps: "#22c55e",
-  triceps: "#10b981",
-  forearms: "#84cc16",
-  abs: "#f97316",
-  obliques: "#fb923c",
-  quadriceps: "#a855f7",
-  hamstrings: "#8b5cf6",
-  glutes: "#ec4899",
-  calves: "#d946ef",
-  neck: "#94a3b8",
-};
-
 export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const weeks = Math.max(2, Number(options.weeks ?? 8) || 8);
   const secondaryCredit = Math.max(0, Math.min(1, Number(options.secondaryCredit ?? 0.5)));
   const metric = (options.volumeMetric as string) || "tonnage";
@@ -97,11 +84,16 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
   const empty = !data || rows.every((r) => Object.keys(r).length <= 2);
   if (empty) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No muscle data — enable “Tag muscle groups” on the Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No muscle data"
+        hint="Enable “Tag muscle groups” on the Hevy connector"
+      />
     );
   }
+
+  const colorFor = (m: MuscleGroup) =>
+    chart.palette[muscles.indexOf(m) % chart.palette.length]!;
 
   return (
     <div className="h-full flex flex-col gap-2 overflow-hidden">
@@ -112,20 +104,15 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
       <div className="flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--color-surface-400)" }} stroke="rgba(255,255,255,0.1)" />
-            <YAxis tick={{ fontSize: 11, fill: "var(--color-surface-400)" }} stroke="rgba(255,255,255,0.1)" />
+            <CartesianGrid stroke={chart.grid} vertical={false} />
+            <XAxis dataKey="label" tick={chart.tick} stroke={chart.axisLine.stroke} />
+            <YAxis tick={chart.tick} stroke={chart.axisLine.stroke} />
             <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-surface-900)",
-                border: "1px solid var(--color-surface-700)",
-                borderRadius: 6,
-                fontSize: 12,
-              }}
-              formatter={(v, name) => [Number(v).toLocaleString(), MUSCLE_GROUP_LABELS[name as MuscleGroup] ?? String(name)]}
+              cursor={{ fill: chart.grid, fillOpacity: 0.35 }}
+              content={<ChartTooltip valueFormatter={(v) => Number(v).toLocaleString()} />}
             />
             {muscles.map((m) => (
-              <Bar key={m} dataKey={m} stackId="m" fill={MUSCLE_PALETTE[m] ?? "#6b7280"} />
+              <Bar key={m} dataKey={m} name={MUSCLE_GROUP_LABELS[m]} stackId="m" fill={colorFor(m)} />
             ))}
           </BarChart>
         </ResponsiveContainer>
@@ -133,7 +120,7 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
       <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-surface-300 flex-shrink-0">
         {muscles.map((m) => (
           <span key={m} className="inline-flex items-center gap-1 font-medium">
-            <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: MUSCLE_PALETTE[m] ?? "#6b7280" }} />
+            <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: colorFor(m) }} />
             {MUSCLE_GROUP_LABELS[m]}
           </span>
         ))}

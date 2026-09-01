@@ -168,12 +168,14 @@ export class CustomApiConnector extends BaseConnector {
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...extraHeaders,
     };
 
+    // Only apply the default Bearer scheme when the user hasn't supplied
+    // their own Authorization header — user-configured headers win.
     if (credential.apiKey) {
       headers["Authorization"] = `Bearer ${credential.apiKey}`;
     }
+    Object.assign(headers, extraHeaders);
 
     try {
       const response = await fetch(url, {

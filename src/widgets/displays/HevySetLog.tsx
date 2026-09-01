@@ -4,6 +4,7 @@ import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import { formatDurationShort } from "./health-helpers.js";
 import { setTypeTone, formatDate } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Nested set-log view for Hevy workouts. Expects rows from the Hevy connector
@@ -158,9 +159,11 @@ export function HevySetLog({ data }: WidgetRenderProps) {
 
   if (!data || workouts.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No Hevy workouts — bind Hevy connector (sets mode)
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No Hevy workouts"
+        hint="Bind the Hevy connector (sets mode) in widget settings"
+      />
     );
   }
 

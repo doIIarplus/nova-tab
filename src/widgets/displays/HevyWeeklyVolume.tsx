@@ -9,8 +9,12 @@ import {
   ReferenceLine,
   CartesianGrid,
 } from "recharts";
+import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { groupByWeek, weekStartIso, formatWeekRange } from "./hevy-shared.js";
+import { useChartColors } from "./useChartColors.js";
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Weekly working volume bars (last N weeks). Defaults to total volume per
@@ -22,6 +26,7 @@ import { groupByWeek, weekStartIso, formatWeekRange } from "./hevy-shared.js";
  * - `weekStartsOn` (0=Sun, 1=Mon, default 1)
  */
 export function HevyWeeklyVolume({ data, options }: WidgetRenderProps) {
+  const chart = useChartColors();
   const weeks = Math.max(2, Number(options.weeks ?? 12) || 12);
   const metric = (options.metric as string) || "volume";
   const weekStartsOn = (Number(options.weekStartsOn ?? 1) === 0 ? 0 : 1) as 0 | 1;
@@ -63,9 +68,11 @@ export function HevyWeeklyVolume({ data, options }: WidgetRenderProps) {
 
   if (!data || rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No volume data — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No volume data"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -87,25 +94,23 @@ export function HevyWeeklyVolume({ data, options }: WidgetRenderProps) {
       <div className="flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--color-surface-400)" }} stroke="rgba(255,255,255,0.1)" />
-            <YAxis tick={{ fontSize: 11, fill: "var(--color-surface-400)" }} stroke="rgba(255,255,255,0.1)" tickFormatter={(v) => formatTick(v)} />
+            <CartesianGrid stroke={chart.grid} vertical={false} />
+            <XAxis dataKey="label" tick={chart.tick} stroke={chart.axisLine.stroke} />
+            <YAxis tick={chart.tick} stroke={chart.axisLine.stroke} tickFormatter={(v) => formatTick(v)} />
             <Tooltip
-              cursor={{ fill: "rgba(255,255,255,0.04)" }}
-              contentStyle={{
-                backgroundColor: "var(--color-surface-900)",
-                border: "1px solid var(--color-surface-700)",
-                borderRadius: 6,
-                fontSize: 12,
-              }}
-              formatter={(v) => [`${Number(v).toLocaleString()} ${unitLabel}`, metric]}
-              labelFormatter={(label, payload) => {
-                const week = (payload?.[0]?.payload as { week?: string } | undefined)?.week;
-                return week ? formatWeekRange(week) : String(label ?? "");
-              }}
+              cursor={{ fill: chart.grid, fillOpacity: 0.35 }}
+              content={
+                <ChartTooltip
+                  valueFormatter={(v) => `${Number(v).toLocaleString()} ${unitLabel}`}
+                  labelFormatter={(label) => {
+                    const row = rows.find((r) => r.label === label);
+                    return row ? formatWeekRange(row.week) : String(label ?? "");
+                  }}
+                />
+              }
             />
-            <ReferenceLine y={avg} stroke="var(--color-accent-500)" strokeDasharray="3 3" />
-            <Bar dataKey="value" fill="var(--color-accent-500)" radius={[2, 2, 0, 0]} />
+            <ReferenceLine y={avg} stroke={chart.accent} strokeDasharray="3 3" />
+            <Bar dataKey="value" name={metric} fill={chart.accent} radius={[2, 2, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

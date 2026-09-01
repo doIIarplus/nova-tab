@@ -1,7 +1,13 @@
 import { useMemo, useState, useEffect } from "react";
-import { Dumbbell, Sun, ChevronLeft, ChevronRight } from "lucide-react";
+import { Dumbbell, Sun, HeartPulse } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { formatDurationShort } from "./health-helpers.js";
+import {
+  formatDurationShort,
+  DateNavHeader,
+  formatDateLabel,
+} from "./health-helpers.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
 /**
@@ -23,11 +29,20 @@ import { cn } from "@/lib/cn.js";
  * - `age`   (number)  — used when `maxHR` is not set, default 30
  */
 
-const ZONE_COLORS = ["#64748b", "#3b82f6", "#10b981", "#f59e0b", "#ef4444"];
 const ZONE_LABELS = ["Z1", "Z2", "Z3", "Z4", "Z5"];
 const ZONE_DESC = ["Recovery", "Aerobic", "Tempo", "Threshold", "Max"];
 
 export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderProps) {
+  const chart = useChartColors();
+  // Zone ramp from the shared theme-aware chart colors: cool/neutral for the
+  // easy zones through warning/negative for threshold and max effort.
+  const zoneColors = [
+    chart.tick.fill,
+    chart.palette[4]!,
+    chart.positive,
+    chart.warning,
+    chart.negative,
+  ];
   const age = Number(options.age ?? 30) || 30;
   const maxHROverride = Number(options.maxHR ?? 0) || 0;
   const maxHR = maxHROverride > 0 ? maxHROverride : 220 - age;
@@ -118,7 +133,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
       if (z.totalSeconds > 0) {
         return {
           ...z,
-          label: formatDayLabel(selectedDate),
+          label: formatDateLabel(selectedDate),
           source: "daily" as const,
         };
       }
@@ -129,9 +144,11 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
 
   if (!data || availableDays.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No HR data — bind Apple Health with the heart_rate metric (or enable per-second workout samples for richer zones)
-      </div>
+      <EmptyState
+        icon={HeartPulse}
+        title="No HR data"
+        hint="Bind Apple Health with the heart_rate metric (or enable per-second workout samples for richer zones)"
+      />
     );
   }
 
@@ -151,7 +168,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
     const frac = sec / zones.totalSeconds;
     const length = frac * circumference;
     const seg = {
-      color: ZONE_COLORS[i]!,
+      color: zoneColors[i]!,
       length,
       offset: -offset,
       frac,
@@ -165,27 +182,23 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
 
   return (
     <div className="h-full flex flex-col items-center gap-3 overflow-hidden">
-      <div className="w-full flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => canPrev && setSelectedDate(availableDays[safeIdx - 1]!)}
-          disabled={!canPrev}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex items-center gap-2 text-sm text-surface-200 font-medium min-w-0 flex-1 justify-center truncate px-1">
-          {zones.totalSeconds > 0 ? (
-            <>
-              {isWorkout ? (
-                <Dumbbell size={16} className="text-accent-400 flex-shrink-0" />
+      <div className="w-full">
+        <DateNavHeader
+          icon={
+            zones.totalSeconds > 0 ? (
+              isWorkout ? (
+                <Dumbbell size={20} className="text-accent-400 flex-shrink-0" />
               ) : (
-                <Sun size={16} className="text-amber-400 flex-shrink-0" />
-              )}
-              <span className="truncate">{zones.label}</span>
+                <Sun size={20} className="text-amber-400 flex-shrink-0" />
+              )
+            ) : undefined
+          }
+          label={zones.totalSeconds > 0 ? zones.label : formatDateLabel(selectedDate)}
+          sub={
+            zones.totalSeconds > 0 ? (
               <span
                 className={cn(
-                  "text-xs px-1.5 py-0.5 rounded-md font-semibold flex-shrink-0",
+                  "text-xs px-1.5 py-0.5 rounded-md font-semibold",
                   isWorkout
                     ? "bg-accent-900/40 text-accent-300"
                     : "bg-amber-900/40 text-amber-300",
@@ -193,24 +206,21 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
               >
                 {isWorkout ? "Workout" : "All-day"}
               </span>
-            </>
-          ) : (
-            <span className="truncate">{formatDayLabel(selectedDate)}</span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => canNext && setSelectedDate(availableDays[safeIdx + 1]!)}
-          disabled={!canNext}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
+            ) : undefined
+          }
+          canPrev={canPrev}
+          canNext={canNext}
+          onPrev={() => setSelectedDate(availableDays[safeIdx - 1]!)}
+          onNext={() => setSelectedDate(availableDays[safeIdx + 1]!)}
+        />
       </div>
 
       {zones.totalSeconds === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-surface-500 text-base text-center px-2">
-          No HR samples for {formatDayLabel(selectedDate)}
+        <div className="flex-1 w-full min-h-0">
+          <EmptyState
+            icon={HeartPulse}
+            title={`No HR samples for ${formatDateLabel(selectedDate)}`}
+          />
         </div>
       ) : (<>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
@@ -267,7 +277,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
             >
               <span
                 className="inline-block w-3 h-3 rounded-sm flex-shrink-0"
-                style={{ backgroundColor: ZONE_COLORS[i] }}
+                style={{ backgroundColor: zoneColors[i] }}
               />
               <span className="text-surface-200 w-7 font-medium">{label}</span>
               <span className="text-surface-400 flex-1 truncate text-xs">{ZONE_DESC[i]}</span>
@@ -359,16 +369,4 @@ function classifyWithTime(
     avg: n > 0 ? Math.round(sum / n) : 0,
     peak: Math.round(peak),
   };
-}
-
-function formatDayLabel(isoDay: string): string {
-  const [y, m, d] = isoDay.split("-").map(Number);
-  if (!y || !m || !d) return isoDay;
-  const date = new Date(y, m - 1, d);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.round((date.getTime() - today.getTime()) / 86400000);
-  if (diffDays === 0) return "Today";
-  if (diffDays === -1) return "Yesterday";
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }

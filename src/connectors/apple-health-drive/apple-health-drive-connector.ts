@@ -349,6 +349,71 @@ function buildUnifiedRecords(
   return rows;
 }
 
+/** Health Auto Export dumps overlap: each export re-includes recent days, so
+ *  naively concatenating files double-counts metrics and workouts. Rows are
+ *  deduped by a composite identity key; callers pass rows newest-file-first
+ *  so the freshest export of any given day wins. */
+function dedupeKey(r: NormalizedRecord): string {
+  const kind = toStr(r.kind);
+  if (kind === "workout") {
+    return r.workoutId
+      ? `w|${toStr(r.workoutId)}`
+      : `w|${toStr(r.name)}|${toStr(r.date)}`;
+  }
+  if (kind === "workout-sample") {
+    return `s|${toStr(r.workoutId)}|${toStr(r.series)}|${toStr(r.date)}`;
+  }
+  // Metric rows: one per name+date+source; sleep_analysis sessions on the
+  // same day are distinguished by their sleepStart timestamp.
+  return `m|${toStr(r.name)}|${toStr(r.date)}|${toStr(r.source)}|${toStr(r.sleepStart)}`;
+}
+
+function dedupeRecords(rows: NormalizedRecord[]): NormalizedRecord[] {
+  const seen = new Set<string>();
+  const out: NormalizedRecord[] = [];
+  for (const r of rows) {
+    const k = dedupeKey(r);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+// ---------- Per-file parse cache ----------
+
+/** Parsed records per Drive file, keyed by folder. A file whose modifiedTime
+ *  hasn't changed is served from cache instead of being re-downloaded and
+ *  re-parsed every refresh (the extension has unlimitedStorage). */
+interface FileCacheEntry {
+  modifiedTime: string;
+  includeWorkoutSamples: boolean;
+  records: NormalizedRecord[];
+}
+type FolderCache = Record<string, FileCacheEntry>;
+
+const CACHE_PREFIX = "apple-health-cache:";
+
+async function readFolderCache(folderId: string): Promise<FolderCache> {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return {};
+  try {
+    const key = CACHE_PREFIX + folderId;
+    const items = await chrome.storage.local.get(key);
+    return (items[key] as FolderCache) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeFolderCache(folderId: string, cache: FolderCache): Promise<void> {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+  try {
+    await chrome.storage.local.set({ [CACHE_PREFIX + folderId]: cache });
+  } catch {
+    /* cache write failure is non-fatal */
+  }
+}
+
 function applyDateFilter(
   rows: NormalizedRecord[],
   startDate: string,
@@ -471,19 +536,38 @@ export class AppleHealthDriveConnector extends BaseConnector {
         );
       }
 
-      // Download and parse in parallel. 12 MB worth of JSON with ~monthly
-      // dumps is tiny; no pagination needed.
-      const bodies = await Promise.all(files.map((f) => driveDownload(f.id, token)));
-      const dumps: RawDump[] = [];
-      for (const body of bodies) {
-        try {
-          dumps.push(JSON.parse(body) as RawDump);
-        } catch {
-          // Skip malformed files rather than failing the whole fetch.
-        }
-      }
+      // Incremental sync: only download files whose modifiedTime changed
+      // since the last fetch; everything else comes from the parse cache.
+      // Files arrive newest-first (orderBy=name desc), which dedupeRecords
+      // relies on so the freshest export of a day wins.
+      const cache = await readFolderCache(folderId);
+      const perFile = await Promise.all(
+        files.map(async (f): Promise<[string, FileCacheEntry]> => {
+          const cached = cache[f.id];
+          if (
+            cached &&
+            cached.modifiedTime === (f.modifiedTime ?? "") &&
+            cached.includeWorkoutSamples === includeWorkoutSamples
+          ) {
+            return [f.id, cached];
+          }
+          const body = await driveDownload(f.id, token);
+          let recs: NormalizedRecord[] = [];
+          try {
+            recs = buildUnifiedRecords([JSON.parse(body) as RawDump], includeWorkoutSamples);
+          } catch {
+            // Skip malformed files rather than failing the whole fetch.
+          }
+          return [
+            f.id,
+            { modifiedTime: f.modifiedTime ?? "", includeWorkoutSamples, records: recs },
+          ];
+        }),
+      );
+      // Rewrite the cache from scratch so entries for deleted files drop out.
+      await writeFolderCache(folderId, Object.fromEntries(perFile));
 
-      let records = buildUnifiedRecords(dumps, includeWorkoutSamples);
+      let records = dedupeRecords(perFile.flatMap(([, entry]) => entry.records));
       records = applyDateFilter(records, startDate, endDate);
       records = sortByDateAsc(records);
 

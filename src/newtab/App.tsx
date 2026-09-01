@@ -189,6 +189,37 @@ export default function App() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
+  // AuthWarningBar's "Fix" button opens the connector panel, which lives
+  // inside the hamburger menu — so the request has to route through App.
+  const [connectorOpenRequest, setConnectorOpenRequest] = useState<{
+    instanceId?: string;
+  } | null>(null);
+  useEffect(() => {
+    const handler = (e: Event) => {
+      setMenuOpen(true);
+      setConnectorOpenRequest({
+        instanceId: (e as CustomEvent<{ instanceId?: string }>).detail?.instanceId,
+      });
+    };
+    window.addEventListener("nova:open-connector-manager", handler);
+    return () => window.removeEventListener("nova:open-connector-manager", handler);
+  }, []);
+  // First-run hint pointing at the (otherwise invisible) hamburger menu.
+  const [onboardingSeen, setOnboardingSeen] = useState(() => {
+    try {
+      return localStorage.getItem("nova-tab-onboarding-seen") === "1";
+    } catch {
+      return true;
+    }
+  });
+  const dismissOnboarding = () => {
+    setOnboardingSeen(true);
+    try {
+      localStorage.setItem("nova-tab-onboarding-seen", "1");
+    } catch {
+      // storage unavailable — hint just reappears next open
+    }
+  };
   const addToast = useToastStore((s) => s.addToast);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -259,7 +290,14 @@ export default function App() {
           style={{ backgroundImage: `url(${bgImage})`, opacity: bgImageOpacity }}
         />
       )}
-      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.25_0.05_260/0.3),transparent_70%)]" />
+      {/* Ambient top glow — the dark-blue variant washed out light mode */}
+      <div
+        className={
+          resolvedMode === "dark"
+            ? "fixed inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.25_0.05_260/0.3),transparent_70%)]"
+            : "fixed inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.94_0.02_260/0.6),transparent_70%)]"
+        }
+      />
 
       {/* Grid */}
       <div className="relative z-10 min-h-screen p-2 pb-20">
@@ -270,6 +308,23 @@ export default function App() {
       {/* Page tabs — bottom center */}
       <PageTabs />
       <ToastContainer />
+
+      {/* First-run onboarding hint anchored to the hamburger menu */}
+      {!onboardingSeen && !menuOpen && (
+        <div className="fixed bottom-20 right-6 z-50 max-w-[260px] rounded-xl bg-surface-900/95 backdrop-blur-md border border-surface-700/50 shadow-2xl p-3">
+          <p className="text-sm text-surface-100 font-medium">Welcome to Nova Tab</p>
+          <p className="text-sm text-surface-300 mt-1">
+            Open the menu below to add widgets, connect your data, and change the
+            theme.
+          </p>
+          <button
+            onClick={dismissOnboarding}
+            className="mt-2 px-2.5 py-1 rounded-lg text-sm font-medium text-accent-400 hover:bg-surface-800/60 transition-colors cursor-pointer"
+          >
+            Got it
+          </button>
+        </div>
+      )}
 
       {/* Hamburger menu — bottom right */}
       <div ref={menuRef} style={{ fontSize: "16px" }} className="fixed bottom-6 right-6 z-50">
@@ -287,7 +342,11 @@ export default function App() {
               </button>
             )}
             <div className="h-px bg-surface-700/50 my-0.5" />
-            <ConnectorManager onOpenTables={() => { setShowTables(true); setMenuOpen(false); }} />
+            <ConnectorManager
+              onOpenTables={() => { setShowTables(true); setMenuOpen(false); }}
+              openRequest={connectorOpenRequest}
+              onOpenRequestHandled={() => setConnectorOpenRequest(null)}
+            />
             <button
               onClick={handleRefreshAll}
               disabled={refreshingAll}
@@ -336,7 +395,10 @@ export default function App() {
           </div>
         )}
         <button
-          onClick={() => setMenuOpen(!menuOpen)}
+          onClick={() => {
+            setMenuOpen(!menuOpen);
+            if (!onboardingSeen) dismissOnboarding();
+          }}
           aria-label="Menu"
           className="w-10 h-10 rounded-full bg-surface-900/80 backdrop-blur-md border border-surface-700/50 shadow-lg flex items-center justify-center text-surface-400 hover:text-surface-100 transition-colors cursor-pointer"
         >

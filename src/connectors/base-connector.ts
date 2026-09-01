@@ -149,6 +149,51 @@ export abstract class BaseConnector implements DataConnector {
    * @param credential - The credential to validate.
    * @returns A {@link ValidationResult} indicating success or failure.
    */
+  /**
+   * Fetches a URL and parses the JSON body, translating HTTP failures into
+   * the structured error shape connectors return. Never throws for HTTP
+   * errors — only for network/parse failures (which the caller's outer
+   * try/catch should map to NETWORK_ERROR).
+   *
+   * - 401/403 → AUTH_EXPIRED
+   * - 429     → RATE_LIMITED, with `retryAfterMs` parsed from the
+   *             `Retry-After` header when present (seconds form)
+   * - other !ok → API_ERROR with the status line
+   *
+   * @returns `{ ok: true, json }` on success, else `{ ok: false, code,
+   *   message, retryAfterMs? }` for the caller to wrap in its error result.
+   */
+  protected async fetchJson<T = unknown>(
+    url: string,
+    init?: RequestInit,
+  ): Promise<
+    | { ok: true; json: T }
+    | {
+        ok: false;
+        code: "AUTH_EXPIRED" | "RATE_LIMITED" | "API_ERROR";
+        message: string;
+        retryAfterMs?: number;
+      }
+  > {
+    const res = await fetch(url, init);
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, code: "AUTH_EXPIRED", message: `Authentication failed (HTTP ${res.status})` };
+    }
+    if (res.status === 429) {
+      const retryAfterSec = parseInt(res.headers.get("Retry-After") ?? "", 10);
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: "Rate limit exceeded",
+        ...(retryAfterSec > 0 ? { retryAfterMs: retryAfterSec * 1000 } : {}),
+      };
+    }
+    if (!res.ok) {
+      return { ok: false, code: "API_ERROR", message: `HTTP ${res.status}: ${res.statusText}` };
+    }
+    return { ok: true, json: (await res.json()) as T };
+  }
+
   async validateConfig(
     options: Record<string, unknown>,
     credential: StoredCredential,

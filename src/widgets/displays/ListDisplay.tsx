@@ -1,11 +1,15 @@
+import { List } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function ListDisplay({ data, options }: WidgetRenderProps) {
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={List}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 

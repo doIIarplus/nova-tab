@@ -10,24 +10,27 @@ import {
   ReferenceLine,
   ResponsiveContainer,
 } from "recharts";
+import { LineChart as LineChartIcon } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { useChartColors } from "./useChartColors.js";
-
-const DEFAULT_COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
+import { ChartTooltip } from "./ChartTooltip.js";
+import { EmptyState } from "./EmptyState.js";
 
 export function LineChartDisplay({ data, options }: WidgetRenderProps) {
   const chart = useChartColors();
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        No data
-      </div>
+      <EmptyState
+        icon={LineChartIcon}
+        title="No data"
+        hint="Link a data source in widget settings"
+      />
     );
   }
 
   const xField = (options.xField as string) ?? Object.keys(data.fields)[0] ?? "";
   const yFields = (options.yFields as string[]) ?? [Object.keys(data.fields)[1] ?? ""];
-  const colors = (options.colors as string[]) ?? DEFAULT_COLORS;
+  const colors = (options.colors as string[]) ?? chart.palette;
   const areaMode = (options.areaMode as boolean) ?? false;
   const stackMode = (options.stackMode as boolean) ?? false;
   const showDataLabels = (options.showDataLabels as boolean) ?? false;
@@ -84,7 +87,7 @@ export function LineChartDisplay({ data, options }: WidgetRenderProps) {
                 width={40}
               />
             )}
-            <Tooltip contentStyle={chart.tooltip} />
+            <Tooltip content={<ChartTooltip />} />
             {showLegend && (
               <Legend wrapperStyle={chart.legend} />
             )}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Model from "react-body-highlighter";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import {
@@ -19,6 +19,8 @@ import {
   MUSCLE_ANCHORS_BACK,
   type HighlighterMuscle,
 } from "./anatomy/muscle-anatomy.js";
+import { useChartColors } from "./useChartColors.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * Signature widget — front + back human silhouette colored by weekly working
@@ -136,17 +138,21 @@ export function HevyMuscleMap({ data, options }: WidgetRenderProps) {
 
   if (!data) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No data — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No data"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
   if (!datasetHasMuscleData) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        Hevy connector needs muscle data — enable “Tag muscle groups” and refresh.
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="Hevy connector needs muscle data"
+        hint="Enable “Tag muscle groups” and refresh"
+      />
     );
   }
 
@@ -271,6 +277,7 @@ function BodyView({
   sideLabel: string;
   metric: "volume" | "sets";
 }) {
+  const chart = useChartColors();
   // Build labels for each anchored muscle that has data this week, on the
   // current side (anterior → front view, posterior → back view).
   const sideKey = type === "anterior" ? "front" : "back";
@@ -303,7 +310,7 @@ function BodyView({
           <Model
             type={type}
             data={data}
-            bodyColor="rgb(60, 70, 85)"
+            bodyColor={chart.grid}
             highlightedColors={HIGHLIGHT_COLORS}
             style={{ width: "auto", height: "100%" }}
             svgStyle={{ height: "100%", width: "auto" }}
@@ -323,7 +330,7 @@ function BodyView({
                 y1={`${ay}%`}
                 x2={`${labelX}%`}
                 y2={`${ay}%`}
-                stroke="rgba(255,255,255,0.25)"
+                stroke="var(--color-surface-600)"
                 strokeWidth={1}
               />
             );

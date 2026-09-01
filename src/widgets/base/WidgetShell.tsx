@@ -189,7 +189,7 @@ function DataWidgetShell({
   onCopy: () => void;
   onDuplicate: () => void;
 }) {
-  const { data, dataStatus, isLoading, errors, refetch } = useWidgetData(config);
+  const { data, dataStatus, lastUpdatedAt, isLoading, errors, refetch } = useWidgetData(config);
   const updateWidget = useWidgetStore((s) => s.updateWidget);
   const DataComponent = dataWidgets[config.displayTypeId];
 
@@ -211,15 +211,23 @@ function DataWidgetShell({
       onDuplicate={onDuplicate}
       isLoading={isLoading}
       onRefresh={refetch}
+      dataStatus={dataStatus}
+      lastUpdatedAt={lastUpdatedAt}
     >
       <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
         <ErrorBoundary fallbackLabel={config.title}>
           {dataStatus === "error" && !data && errors.length > 0 ? (
-            <div className="h-full flex flex-col items-center justify-center gap-1 text-center p-2">
-              <p className="text-xs text-red-400">Data error</p>
-              <p className="text-xs text-surface-500 max-w-[250px] line-clamp-3">
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-center p-2">
+              <p className="text-sm text-red-400 font-medium">Couldn't load data</p>
+              <p className="text-xs text-surface-400 max-w-[250px] line-clamp-3">
                 {errors[0]?.message}
               </p>
+              <button
+                onClick={refetch}
+                className="mt-1 px-2.5 py-1 rounded-md text-xs font-medium text-surface-200 bg-surface-800 hover:bg-surface-700 transition-colors cursor-pointer"
+              >
+                Try again
+              </button>
             </div>
           ) : DataComponent ? (
             <DataComponent
@@ -243,6 +251,16 @@ function DataWidgetShell({
   );
 }
 
+/** "5m ago" style label for staleness tooltips. */
+function formatAgo(ts: number): string {
+  const diffMin = Math.round((Date.now() - ts) / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `${diffH}h ago`;
+  return `${Math.round(diffH / 24)}d ago`;
+}
+
 function WidgetFrame({
   config,
   showHeader,
@@ -251,6 +269,8 @@ function WidgetFrame({
   onDuplicate,
   isLoading,
   onRefresh,
+  dataStatus,
+  lastUpdatedAt,
   children,
 }: {
   config: WidgetConfig;
@@ -260,6 +280,8 @@ function WidgetFrame({
   onDuplicate: () => void;
   isLoading?: boolean;
   onRefresh?: () => void;
+  dataStatus?: "loading" | "error" | "stale" | "fresh";
+  lastUpdatedAt?: number | null;
   children: ReactNode;
 }) {
   const [showSettings, setShowSettings] = useState(false);
@@ -295,6 +317,18 @@ function WidgetFrame({
             >
               {config.title}
             </span>
+            {(dataStatus === "stale" || dataStatus === "error") && (
+              <span
+                title={
+                  (dataStatus === "error" ? "Last refresh failed" : "Data may be out of date") +
+                  (lastUpdatedAt ? ` — updated ${formatAgo(lastUpdatedAt)}` : "")
+                }
+                className={cn(
+                  "w-1.5 h-1.5 rounded-full shrink-0 mx-1",
+                  dataStatus === "error" ? "bg-red-400" : "bg-amber-400",
+                )}
+              />
+            )}
             {onRefresh && (
               <button
                 onClick={onRefresh}
@@ -339,6 +373,18 @@ function WidgetFrame({
               <X size={12} />
             </button>
           </div>
+        )}
+        {!showHeader && (dataStatus === "stale" || dataStatus === "error") && (
+          <span
+            title={
+              (dataStatus === "error" ? "Last refresh failed" : "Data may be out of date") +
+              (lastUpdatedAt ? ` — updated ${formatAgo(lastUpdatedAt)}` : "")
+            }
+            className={cn(
+              "absolute top-1.5 left-1.5 z-20 w-1.5 h-1.5 rounded-full",
+              dataStatus === "error" ? "bg-red-400" : "bg-amber-400",
+            )}
+          />
         )}
         {!showHeader && (
           <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 focus-within:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg px-0.5 py-0.5">

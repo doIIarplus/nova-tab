@@ -14,31 +14,60 @@ function datasetToTable(
   return { fields, rows: records };
 }
 
+/** Per-source snapshot: the table plus the stored entry's freshness metadata,
+ *  so widgets can distinguish loading / empty / stale / errored sources. */
+interface SourceSnapshot {
+  table: DataTable | null;
+  status: "fresh" | "stale" | "error" | "empty";
+  fetchedAt: number | null;
+  errorMessage?: string;
+}
+
 export function useWidgetData(config: WidgetConfig) {
   const queries = useQueries({
     queries: config.dataSources.map((source) => ({
       queryKey: ["widget-data", config.instanceId, source.connectorInstanceId],
-      queryFn: async () => {
+      queryFn: async (): Promise<SourceSnapshot> => {
         // Manual datasets are stored inline in the store
         if (source.connectorInstanceId.startsWith("manual-")) {
-          return resolveManualDataset(source.connectorInstanceId);
+          const table = await resolveManualDataset(source.connectorInstanceId);
+          return { table: table ?? null, status: "fresh", fetchedAt: null };
         }
 
         // Derived datasets are resolved by executing their query
         if (source.connectorInstanceId.startsWith("derived-")) {
           try {
-            return await resolveDerivedDataset(source.connectorInstanceId);
+            const table = await resolveDerivedDataset(source.connectorInstanceId);
+            return { table: table ?? null, status: "fresh", fetchedAt: null };
           } catch {
-            return null;
+            return { table: null, status: "empty", fetchedAt: null };
           }
         }
 
         const entry = await getStoredData(source.connectorInstanceId);
-        if (!entry) return null;
+        if (!entry) return { table: null, status: "empty", fetchedAt: null };
         if (entry.status === "error" && entry.dataset.records.length === 0) {
-          return null;
+          return {
+            table: null,
+            status: "error",
+            fetchedAt: entry.fetchedAt,
+            errorMessage: entry.lastError?.message,
+          };
         }
-        return datasetToTable(entry.dataset.fields, entry.dataset.records);
+        // An errored fetch with cached data, an explicit stale mark, or data
+        // past its expiry window all render as "stale": usable but aging.
+        const expired = Date.now() > entry.expiresAt;
+        const status =
+          entry.status === "error" || entry.status === "stale" || expired
+            ? "stale"
+            : "fresh";
+        return {
+          table: datasetToTable(entry.dataset.fields, entry.dataset.records),
+          status,
+          fetchedAt: entry.fetchedAt,
+          errorMessage:
+            entry.status === "error" ? entry.lastError?.message : undefined,
+        };
       },
       staleTime: 60_000,
       refetchInterval: 60_000,
@@ -47,14 +76,20 @@ export function useWidgetData(config: WidgetConfig) {
 
   const pipelineErrorRef = useRef<string | null>(null);
 
+  // Stable references: TanStack Query preserves data identity across renders
+  // via structural sharing, so spreading these into the memo deps means the
+  // pipeline only re-executes when a source's data actually changes — not on
+  // every render (a fresh `queries.map(...)` array would never be equal).
+  const snapshots = queries.map((q) => q.data);
+
   const data = useMemo<DataTable | null>(() => {
     const tables = new Map<string, DataTable>();
     for (let i = 0; i < config.dataSources.length; i++) {
       const source = config.dataSources[i]!;
-      const result = queries[i]?.data;
-      if (result) {
+      const table = snapshots[i]?.table;
+      if (table) {
         const key = source.alias ?? source.connectorInstanceId;
-        tables.set(key, result);
+        tables.set(key, table);
       }
     }
 
@@ -77,21 +112,45 @@ export function useWidgetData(config: WidgetConfig) {
       pipelineErrorRef.current = msg;
       return null;
     }
-  }, [queries.map((q) => q.data), config.pipeline]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.dataSources, config.pipeline, ...snapshots]);
 
   const pipelineError = pipelineErrorRef.current;
   const isLoading = queries.some((q) => q.isLoading);
   const isFetching = queries.some((q) => q.isFetching);
-  const isError = queries.some((q) => q.isError) || pipelineError !== null;
+  const isError =
+    queries.some((q) => q.isError) ||
+    snapshots.some((s) => s?.status === "error") ||
+    pipelineError !== null;
+  const isStale = snapshots.some((s) => s?.status === "stale");
+
   const errors = [
     ...queries
-      .filter((q) => q.error)
-      .map((q, i) => ({
+      .map((q, i) => ({ q, i }))
+      .filter(({ q }) => q.error)
+      .map(({ q, i }) => ({
         message: q.error?.message ?? "Unknown error",
         connectorInstanceId: config.dataSources[i]?.connectorInstanceId,
       })),
+    ...snapshots
+      .map((s, i) =>
+        s?.errorMessage
+          ? {
+              message: s.errorMessage,
+              connectorInstanceId: config.dataSources[i]?.connectorInstanceId,
+            }
+          : null,
+      )
+      .filter((e): e is { message: string; connectorInstanceId: string | undefined } => e !== null),
     ...(pipelineError ? [{ message: `Pipeline: ${pipelineError}` }] : []),
   ];
+
+  // Oldest successful fetch across connector-backed sources, for "Updated Xm
+  // ago" indicators. Null when every source is manual/derived.
+  const lastUpdatedAt = snapshots.reduce<number | null>((oldest, s) => {
+    if (s?.fetchedAt == null) return oldest;
+    return oldest == null ? s.fetchedAt : Math.min(oldest, s.fetchedAt);
+  }, null);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -129,11 +188,14 @@ export function useWidgetData(config: WidgetConfig) {
     ? ("loading" as const)
     : isError
       ? ("error" as const)
-      : ("fresh" as const);
+      : isStale
+        ? ("stale" as const)
+        : ("fresh" as const);
 
   return {
     data,
     dataStatus,
+    lastUpdatedAt,
     isLoading: isLoading || isRefreshing || isFetching,
     isError,
     errors,

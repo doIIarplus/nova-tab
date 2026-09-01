@@ -42,6 +42,7 @@ export default defineManifest({
     "https://www.airnowapi.org/*",
     "https://api.ouraring.com/*",
     "https://api.hevyapp.com/*",
+    "https://health.googleapis.com/*",
   ],
 
   optional_host_permissions: [

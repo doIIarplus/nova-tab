@@ -8,24 +8,41 @@ const modes: { id: ThemeMode; icon: React.ReactNode; label: string }[] = [
   { id: "system", icon: <Monitor size={14} />, label: "System" },
 ];
 
+/**
+ * Segmented three-way theme picker. A single cycling button hid the other two
+ * states — you had to click blind to discover them. All three options are
+ * always visible; the active one is highlighted.
+ */
 export function ThemeToggle() {
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
 
-  const currentIndex = modes.findIndex((m) => m.id === mode);
-  const next = modes[(currentIndex + 1) % modes.length]!;
-
-  const current = modes.find((m) => m.id === mode)!;
-
   return (
-    <button
-      onClick={() => setMode(next.id)}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
-      title={`Theme: ${mode}`}
-      aria-label={`Theme: ${mode}. Click for ${next.label}`}
-    >
-      {current.icon}
-      <span>{current.label}</span>
-    </button>
+    <div className="flex items-center gap-2 px-3 py-2 w-full">
+      <span className="text-sm text-surface-300">Theme</span>
+      <div
+        role="radiogroup"
+        aria-label="Theme"
+        className="ml-auto flex rounded-lg bg-surface-800/60 p-0.5"
+      >
+        {modes.map((m) => (
+          <button
+            key={m.id}
+            role="radio"
+            aria-checked={mode === m.id}
+            title={m.label}
+            onClick={() => setMode(m.id)}
+            className={cn(
+              "flex items-center justify-center w-8 h-7 rounded-md transition-colors cursor-pointer",
+              mode === m.id
+                ? "bg-surface-600/80 text-surface-100"
+                : "text-surface-400 hover:text-surface-200",
+            )}
+          >
+            {m.icon}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

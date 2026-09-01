@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { TrendingUp, TrendingDown, Minus, Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
 import {
@@ -9,6 +9,7 @@ import {
   formatWeekRange,
   computeExercisePRs,
 } from "./hevy-shared.js";
+import { EmptyState } from "./EmptyState.js";
 
 /**
  * At-a-glance weekly recap. 5 stat tiles comparing the current ISO week to
@@ -102,9 +103,11 @@ export function HevyWeeklyRecap({ data, options }: WidgetRenderProps) {
 
   if (!data || data.rows.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-base text-center px-2">
-        No Hevy workouts — bind Hevy connector
-      </div>
+      <EmptyState
+        icon={Dumbbell}
+        title="No Hevy workouts"
+        hint="Bind the Hevy connector in widget settings"
+      />
     );
   }
 
@@ -135,7 +138,7 @@ export function HevyWeeklyRecap({ data, options }: WidgetRenderProps) {
                   "text-xs tabular-nums mt-1 flex items-center gap-1 font-medium",
                   delta > 0 ? "text-emerald-400" : delta < 0 ? "text-orange-400" : "text-surface-400",
                 )}>
-                  {delta > 0 ? <TrendingUp size={11} /> : delta < 0 ? <TrendingDown size={11} /> : <Minus size={11} />}
+                  {delta > 0 ? <TrendingUp size={14} /> : delta < 0 ? <TrendingDown size={14} /> : <Minus size={14} />}
                   {delta > 0 ? "+" : ""}{Math.round(pct)}%
                 </span>
               )}

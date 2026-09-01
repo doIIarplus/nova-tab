@@ -27,6 +27,10 @@ const TEMPLATE_PAGE_SIZE = 100;
 const TEMPLATE_MAX_PAGES = 50;
 const TEMPLATE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 const TEMPLATE_CACHE_KEY = "hevy-templates";
+const WORKOUT_CACHE_KEY = "hevy-workouts-cache";
+// Incremental sync serves unchanged workouts from cache; a full walk this
+// often picks up deletions the stop-on-seen shortcut can't observe.
+const WORKOUT_FULL_SYNC_MS = 24 * 60 * 60 * 1000;
 const KG_TO_LBS = 2.20462;
 
 interface HevySet {
@@ -87,6 +91,15 @@ interface TemplateCache {
   fetchedAt: number;
   keyHash: string;
   templates: Record<string, { primary: string; secondary: string[] }>;
+}
+
+interface WorkoutCache {
+  keyHash: string;
+  /** Last time a complete (non-incremental) walk finished. */
+  fullSyncAt: number;
+  /** Day window the cached list covers; 0 = all time. */
+  daysBack: number;
+  workouts: HevyWorkout[];
 }
 
 const WORKOUT_SCHEMA: Record<string, DataFieldDescriptor> = {
@@ -249,16 +262,33 @@ export class HevyConnector extends BaseConnector {
       ? await this.loadTemplatesIfStale(credential.apiKey).catch(() => ({}))
       : {};
 
+    // Incremental sync: Hevy pages newest-first, so once we hit a workout we
+    // already hold with an unchanged updated_at, everything older is unchanged
+    // too and can come from cache. A periodic full walk picks up deletions.
+    const keyHash = await sha256Short(credential.apiKey).catch(() => "");
+    const cached = keyHash ? await this.readWorkoutCache() : null;
+    const cacheUsable =
+      cached != null &&
+      cached.keyHash === keyHash &&
+      Date.now() - cached.fullSyncAt < WORKOUT_FULL_SYNC_MS &&
+      (cached.daysBack === 0 || (daysBack !== 0 && daysBack <= cached.daysBack));
+    const knownUpdatedAt = new Map<string, string>();
+    if (cacheUsable) {
+      for (const w of cached!.workouts) knownUpdatedAt.set(w.id, w.updated_at ?? "");
+    }
+
     try {
       const workouts: HevyWorkout[] = [];
       let page = 1;
       let totalPages = 1;
       let reachedCutoff = false;
+      let reachedKnown = false;
 
-      // Walk pages until: hit page_count, exceed MAX_PAGES, or pass the cutoff.
+      // Walk pages until: hit page_count, exceed MAX_PAGES, pass the cutoff,
+      // or (incremental) reach an already-cached, unchanged workout.
       // Hevy returns newest first, so once a workout's start_time is older than
       // the cutoff we can stop immediately.
-      while (page <= totalPages && page <= MAX_PAGES && !reachedCutoff) {
+      while (page <= totalPages && page <= MAX_PAGES && !reachedCutoff && !reachedKnown) {
         const url = `${BASE_URL}/v1/workouts?page=${page}&pageSize=${PAGE_SIZE}`;
         const res = await fetch(url, {
           headers: {
@@ -271,7 +301,13 @@ export class HevyConnector extends BaseConnector {
           return this.error("AUTH_EXPIRED", "Invalid Hevy API key", schema);
         }
         if (res.status === 429) {
-          return this.error("RATE_LIMITED", "Hevy API rate limit hit", schema);
+          const retryAfterSec = parseInt(res.headers.get("Retry-After") ?? "", 10);
+          return this.error(
+            "RATE_LIMITED",
+            "Hevy API rate limit hit",
+            schema,
+            retryAfterSec > 0 ? retryAfterSec * 1000 : undefined,
+          );
         }
         if (!res.ok) {
           return this.error("API_ERROR", `Hevy API HTTP ${res.status}`, schema);
@@ -287,16 +323,47 @@ export class HevyConnector extends BaseConnector {
             reachedCutoff = true;
             break;
           }
+          if (cacheUsable && knownUpdatedAt.get(w.id) === (w.updated_at ?? "")) {
+            reachedKnown = true;
+            break;
+          }
           workouts.push(w);
         }
 
         page += 1;
       }
 
+      // Truncated only when we stopped at MAX_PAGES with pages still unread —
+      // not when every page happened to fit exactly within the limit.
+      const truncated = !reachedCutoff && !reachedKnown && page <= totalPages;
+
+      let allWorkouts = workouts;
+      if (cacheUsable && reachedKnown) {
+        const newIds = new Set(workouts.map((w) => w.id));
+        allWorkouts = [...workouts, ...cached!.workouts.filter((w) => !newIds.has(w.id))];
+      }
+      if (cutoffMs !== -Infinity) {
+        allWorkouts = allWorkouts.filter((w) => {
+          const startMs = w.start_time ? new Date(w.start_time).getTime() : 0;
+          return !startMs || startMs >= cutoffMs;
+        });
+      }
+
+      // Don't cache a truncated walk — its coverage claim would be wrong and
+      // later incremental merges would silently drop the unread middle.
+      if (keyHash && !truncated) {
+        await this.writeWorkoutCache({
+          keyHash,
+          fullSyncAt: cacheUsable && reachedKnown ? cached!.fullSyncAt : Date.now(),
+          daysBack: cacheUsable && reachedKnown ? cached!.daysBack : daysBack,
+          workouts: allWorkouts,
+        }).catch(() => {});
+      }
+
       const records: NormalizedRecord[] =
         recordType === "workouts"
-          ? this.buildWorkoutRecords(workouts, weightUnit, templates)
-          : this.buildSetRecords(workouts, weightUnit, templates);
+          ? this.buildWorkoutRecords(allWorkouts, weightUnit, templates)
+          : this.buildSetRecords(allWorkouts, weightUnit, templates);
 
       // Ascending chronological — more useful for charting
       records.sort((a, b) => {
@@ -317,7 +384,7 @@ export class HevyConnector extends BaseConnector {
         metadata: {
           fetchedAt: Date.now(),
           recordCount: records.length,
-          truncated: page > MAX_PAGES,
+          truncated,
         },
       };
     } catch (e) {
@@ -482,10 +549,28 @@ export class HevyConnector extends BaseConnector {
     });
   }
 
+  private async readWorkoutCache(): Promise<WorkoutCache | null> {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
+    return new Promise((resolve) => {
+      chrome.storage.local.get(WORKOUT_CACHE_KEY, (items) => {
+        const v = items[WORKOUT_CACHE_KEY] as WorkoutCache | undefined;
+        resolve(v && Array.isArray(v.workouts) ? v : null);
+      });
+    });
+  }
+
+  private async writeWorkoutCache(cache: WorkoutCache): Promise<void> {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+    return new Promise((resolve) => {
+      chrome.storage.local.set({ [WORKOUT_CACHE_KEY]: cache }, () => resolve());
+    });
+  }
+
   private error(
     code: "AUTH_EXPIRED" | "RATE_LIMITED" | "NETWORK_ERROR" | "API_ERROR" | "CONFIG_INVALID",
     message: string,
     fields: Record<string, DataFieldDescriptor>,
+    retryAfterMs?: number,
   ): FetchResult {
     return {
       success: false,
@@ -496,7 +581,7 @@ export class HevyConnector extends BaseConnector {
         fields,
         records: [],
       },
-      error: { code, message },
+      error: { code, message, ...(retryAfterMs != null ? { retryAfterMs } : {}) },
       metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
     };
   }
