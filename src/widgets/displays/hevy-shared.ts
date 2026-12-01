@@ -467,7 +467,7 @@ export type MuscleGroup = (typeof HEVY_MUSCLE_GROUPS)[number];
 
 export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
   chest: "Chest",
-  back: "Upper Back",
+  back: "Upper back",
   lats: "Lats",
   traps: "Traps",
   shoulders: "Shoulders",
@@ -491,6 +491,8 @@ export function canonicalMuscle(raw: string): MuscleGroup | null {
     case "chest":
     case "pectorals":
     case "pecs":
+    case "upper_chest":
+    case "serratus_anterior":
       return "chest";
     case "upper_back":
     case "middle_back":
@@ -499,6 +501,7 @@ export function canonicalMuscle(raw: string): MuscleGroup | null {
       return "back";
     case "lats":
     case "latissimus":
+    case "latissimus_dorsi":
     case "lower_back":
       return "lats";
     case "traps":
@@ -509,16 +512,26 @@ export function canonicalMuscle(raw: string): MuscleGroup | null {
     case "side_shoulders":
     case "rear_shoulders":
     case "deltoids":
+    case "delts":
+    case "front_deltoids":
+    case "rear_deltoids":
+    case "rotator_cuff":
       return "shoulders";
     case "biceps":
+    case "brachialis":
       return "biceps";
     case "triceps":
       return "triceps";
     case "forearms":
+    case "wrists":
+    case "wrist_flexors":
+    case "wrist_extensors":
+    case "grip_muscles":
       return "forearms";
     case "abs":
     case "abdominals":
     case "core":
+    case "lower_abs":
       return "abs";
     case "obliques":
       return "obliques";
@@ -531,12 +544,73 @@ export function canonicalMuscle(raw: string): MuscleGroup | null {
     case "gluteus":
       return "glutes";
     case "calves":
+    case "soleus":
       return "calves";
     case "neck":
+    case "levator_scapulae":
+    case "sternocleidomastoid":
       return "neck";
     default:
       return null;
   }
+}
+
+/**
+ * Body regions for grouped muscle views. Follows ExerciseDB's body-part
+ * taxonomy (chest · back · shoulders · upper/lower arms · waist · upper/lower
+ * legs · neck), with upper/lower arms and legs merged so every region gets
+ * its own color in the 8-slot chart palette. Order = stable color order.
+ */
+export const MUSCLE_REGIONS = ["chest", "back", "shoulders", "arms", "core", "legs", "neck"] as const;
+
+export type MuscleRegion = (typeof MUSCLE_REGIONS)[number];
+
+export const MUSCLE_REGION_LABELS: Record<MuscleRegion, string> = {
+  chest: "Chest",
+  back: "Back",
+  shoulders: "Shoulders",
+  arms: "Arms",
+  core: "Core",
+  legs: "Legs",
+  neck: "Neck",
+};
+
+/** Region for each canonical muscle (ExerciseDB: lats/traps/upper back/spine
+ *  → back, abs → waist, quads/hamstrings/glutes/calves → legs, …). */
+export const MUSCLE_TO_REGION: Record<MuscleGroup, MuscleRegion> = {
+  chest: "chest",
+  back: "back",
+  lats: "back",
+  traps: "back",
+  shoulders: "shoulders",
+  biceps: "arms",
+  triceps: "arms",
+  forearms: "arms",
+  abs: "core",
+  obliques: "core",
+  quadriceps: "legs",
+  hamstrings: "legs",
+  glutes: "legs",
+  calves: "legs",
+  neck: "neck",
+};
+
+/** Hevy muscle names with no canonical group that still belong to a region
+ *  (dropped entirely before region grouping existed). */
+const EXTRA_REGIONS: Record<string, MuscleRegion> = {
+  adductors: "legs",
+  abductors: "legs",
+  hip_flexors: "legs",
+  inner_thighs: "legs",
+  groin: "legs",
+  spine: "back",
+};
+
+/** Map a raw Hevy muscle string to its body region, or null. */
+export function muscleRegion(raw: string): MuscleRegion | null {
+  const m = canonicalMuscle(raw);
+  if (m) return MUSCLE_TO_REGION[m];
+  return EXTRA_REGIONS[raw.toLowerCase().trim().replace(/\s+/g, "_")] ?? null;
 }
 
 /** Default Hevy empty-state component text (just a string — render in your

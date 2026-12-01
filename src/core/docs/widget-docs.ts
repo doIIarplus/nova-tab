@@ -622,7 +622,7 @@ export const WIDGET_DOCS: WidgetDoc[] = [
     id: "hevy-muscle-balance",
     label: "Hevy muscle balance",
     category: "Specialized",
-    summary: "Stacked weekly bars of working volume or sets per muscle group.",
+    summary: "Stacked weekly bars of working volume or sets per body region or muscle.",
     dataShape: "fixed",
     dataShapeNote:
       "Expects the Hevy connector in sets mode with \"Tag muscle groups\" enabled, which fills primaryMuscle and secondaryMuscles.",
@@ -634,13 +634,17 @@ export const WIDGET_DOCS: WidgetDoc[] = [
       { name: "setType", type: "string", required: false, description: "Warm-up sets are ignored" },
     ],
     options: [
+      { name: "groupBy", type: '"region" | "muscle"', defaultValue: "region", description: "Stack by body region or by individual muscle" },
       { name: "weeks", type: "number", defaultValue: "8", description: "Weeks shown (minimum 2)" },
       { name: "volumeMetric", type: '"tonnage" | "sets"', defaultValue: "tonnage", description: "Sum set volume or count sets" },
       { name: "secondaryCredit", type: "number", defaultValue: "0.5", description: "Share of each set credited to secondary muscles (0–1)" },
       { name: "weekStartsOn", type: "0 | 1", defaultValue: "1", description: "0 = Sunday, 1 = Monday" },
     ],
     notes: [
-      "Hevy muscle names map to 15 groups, e.g. upper_back → Upper Back, lower_back → Lats, front/side/rear_shoulders → Shoulders. Unrecognized names are dropped.",
+      "Regions follow ExerciseDB's body-part taxonomy: Chest, Back (upper back, lats, traps), Shoulders, Arms (biceps, triceps, forearms), Core (abs, obliques), Legs (quads, hamstrings, glutes, calves, adductors, abductors, hip flexors) and Neck. Each region has a fixed color.",
+      "In muscle mode, each muscle uses its region's color at a lighter shade, so the stack still reads as regions.",
+      "A set's secondary muscles that fall in the same group as its primary muscle are credited once, not twice.",
+      "Hevy muscle names map to 15 groups, e.g. upper_back → Upper back, lower_back → Lats, front/side/rear_shoulders → Shoulders. Unrecognized names are dropped.",
       "In tonnage mode, sets with no volume (bodyweight, timed) add nothing.",
     ],
   },
@@ -669,6 +673,7 @@ export const WIDGET_DOCS: WidgetDoc[] = [
     notes: [
       "Set volume is the best single set's volume; reps is the most reps on any weighted set.",
       "PRs are counted per session: at most one of each type per lift per session, and a lift's first session is the baseline.",
+      "The exercise deep-dive shows a form animation from ExerciseDB, matched to the Hevy exercise name (and its muscle tags, if enabled). Weaker matches are labelled \"Closest match\"; custom exercises with no close match show none. The animation loads from ExerciseDB's CDN when the deep-dive opens.",
     ],
   },
   {
@@ -693,7 +698,7 @@ export const WIDGET_DOCS: WidgetDoc[] = [
     ],
     notes: [
       "Only sets inside windowDays count, so the best and the session count are both within the window.",
-      "Click a row for the exercise deep-dive.",
+      "Click a row for the exercise deep-dive, which includes an ExerciseDB form animation when the exercise name matches one.",
     ],
   },
   {

@@ -1192,6 +1192,12 @@ function DisplaySettings({
     case "hevy-muscle-balance":
       return (
         <>
+          <Field label="Group by">
+            <select value={String(options.groupBy ?? "region")} onChange={(e) => onChange("groupBy", e.target.value)} className="input">
+              <option value="region">Body region (chest, back, legs…)</option>
+              <option value="muscle">Individual muscle</option>
+            </select>
+          </Field>
           <Field label="Weeks of history">
             <input type="number" min={2} max={52} value={Number(options.weeks ?? 8)} onChange={(e) => onChange("weeks", Number(e.target.value))} className="input" />
           </Field>

@@ -17,6 +17,7 @@ import { formatShort, formatMonthDay, computeExercisePRs, localDayKey } from "./
 import { StatTile } from "./health-helpers.js";
 import { useChartColors } from "./useChartColors.js";
 import { ChartTooltip } from "./ChartTooltip.js";
+import { ExerciseMedia } from "./exercise-media/ExerciseMedia.js";
 
 /**
  * Modal showing per-exercise deep-dive: 1RM line, working volume bars,
@@ -44,8 +45,11 @@ export function ExerciseDetailModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const { sessions, prCount, unit, totalVolume } = useMemo(() => {
+  const { sessions, prCount, unit, totalVolume, primaryMuscle } = useMemo(() => {
     const exRows = rows.filter((r) => String(r.exerciseTitle ?? "") === exercise);
+    // Present when the connector's "Tag muscle groups" is on; sharpens the
+    // ExerciseDB match by body region.
+    const primaryMuscle = String(exRows.find((r) => r.primaryMuscle)?.primaryMuscle ?? "") || null;
     const working = exRows.filter((r) => String(r.setType ?? "normal") !== "warmup");
     const bySession = new Map<string, { date: string; e1rm: number; volume: number; sets: number; topReps: number; topWeight: number }>();
     let unit = "lbs";
@@ -73,7 +77,7 @@ export function ExerciseDetailModal({
     }
     const sessions = [...bySession.values()].sort((a, b) => a.date.localeCompare(b.date));
     const { allPRs } = computeExercisePRs(exRows);
-    return { sessions, prCount: allPRs.length, unit, totalVolume };
+    return { sessions, prCount: allPRs.length, unit, totalVolume, primaryMuscle };
   }, [exercise, rows]);
 
   const last = sessions[sessions.length - 1];
@@ -109,17 +113,20 @@ export function ExerciseDetailModal({
           </button>
         </div>
         <div className="px-6 py-5 overflow-y-auto flex flex-col gap-6 min-h-0">
-          {last && (
-            <div className="grid grid-cols-3 gap-3">
-              <StatTile
-                label="Last top set"
-                value={last.topWeight ? `${last.topWeight} × ${last.topReps}` : "—"}
-                unit={last.topWeight ? unit : undefined}
-              />
-              <StatTile label="Last est. 1RM" value={last.e1rm > 0 ? Math.round(last.e1rm) : "—"} unit={last.e1rm > 0 ? unit : undefined} />
-              <StatTile label="Last volume" value={Math.round(last.volume).toLocaleString()} unit={unit} />
-            </div>
-          )}
+          <div className="flex items-start gap-4">
+            <ExerciseMedia title={exercise} primaryMuscle={primaryMuscle} />
+            {last && (
+              <div className="flex-1 min-w-0 grid grid-cols-3 gap-3">
+                <StatTile
+                  label="Last top set"
+                  value={last.topWeight ? `${last.topWeight} × ${last.topReps}` : "—"}
+                  unit={last.topWeight ? unit : undefined}
+                />
+                <StatTile label="Last est. 1RM" value={last.e1rm > 0 ? Math.round(last.e1rm) : "—"} unit={last.e1rm > 0 ? unit : undefined} />
+                <StatTile label="Last volume" value={Math.round(last.volume).toLocaleString()} unit={unit} />
+              </div>
+            )}
+          </div>
 
           {e1rmSessions.length > 1 && (
             <section className="flex flex-col gap-2">
