@@ -327,7 +327,8 @@ function WidgetFrame({
     <>
       <div
         className={cn(
-          "h-full flex flex-col rounded-xl border border-surface-800/50 relative group/widget",
+          // `widget-surface`: hook for the grid's drag/resize motion styles (index.css).
+          "widget-surface h-full flex flex-col rounded-xl border border-surface-800/50 relative group/widget",
           "bg-surface-900/80 backdrop-blur-sm overflow-hidden",
           "transition-shadow duration-200 hover:shadow-sm",
         )}

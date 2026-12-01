@@ -106,10 +106,51 @@ body {
 }
 
 /* react-grid-layout overrides */
-.react-grid-item.react-grid-placeholder {
+.react-grid-layout .react-grid-item.react-grid-placeholder {
   background-color: color-mix(in oklch, var(--color-accent-500) 20%, transparent) !important;
   border: 2px dashed color-mix(in oklch, var(--color-accent-500) 45%, transparent) !important;
   border-radius: var(--widget-border-radius);
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+/* ── Drag & resize motion ──────────────────────────────────
+   Snapping into place and making room use the style guide's drag timing
+   (§9: 250ms ease-out) rather than RGL's generic 200ms `ease`, so widgets
+   decelerate into their slot instead of drifting. RGL still switches
+   transitions off on the item under the pointer. */
+.react-grid-layout .react-grid-item {
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The picked-up widget lifts (slight scale + soft drop shadow — drop-shadow
+   also works for transparent headerless widgets like the clock) and settles
+   back on drop. */
+.react-grid-layout .react-grid-item .widget-surface {
+  transition-property: box-shadow, scale, filter;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.react-grid-item.react-draggable-dragging .widget-surface {
+  scale: 1.015;
+  filter: drop-shadow(0 18px 28px rgb(0 0 0 / 0.35));
+}
+.react-grid-item.react-draggable-dragging,
+.react-grid-item.react-draggable-dragging * {
+  cursor: grabbing !important;
+}
+
+/* A blurred backdrop on a moving or resizing element is re-rendered every
+   frame — the main source of drag jank, especially over a background image.
+   Drop the blur while the widget is in motion and make the default surface a
+   bit more solid so it doesn't look washed out. (A widget's own inline
+   background, e.g. the transparent clock, still wins.) */
+.react-grid-item.react-draggable-dragging .widget-surface,
+.react-grid-item.resizing .widget-surface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: color-mix(in oklch, var(--color-surface-900) 94%, transparent);
 }
 
 /* Resize affordance: a 24px corner target that stays invisible until the
@@ -146,6 +187,9 @@ body {
   .react-grid-item > .react-resizable-handle,
   .react-grid-item > .react-resizable-handle::after {
     transition: none;
+  }
+  .react-grid-item.react-draggable-dragging .widget-surface {
+    scale: none;
   }
 }
 
