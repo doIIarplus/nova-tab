@@ -1,7 +1,7 @@
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, isValid } from "date-fns";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn.js";
@@ -82,17 +82,19 @@ function CalendarPicker({
         <button
           type="button"
           onClick={prevMonth}
-          className="p-1 rounded hover:bg-surface-700/50 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+          aria-label="Previous month"
+          className="p-1 rounded-md hover:bg-surface-700/50 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
         >
           <ChevronLeft size={14} />
         </button>
-        <span className="text-xs font-semibold text-surface-200">
+        <span className="text-sm font-semibold text-surface-200 tabular-nums" aria-live="polite">
           {format(new Date(viewYear, viewMonth), "MMMM yyyy")}
         </span>
         <button
           type="button"
           onClick={nextMonth}
-          className="p-1 rounded hover:bg-surface-700/50 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+          aria-label="Next month"
+          className="p-1 rounded-md hover:bg-surface-700/50 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
         >
           <ChevronRight size={14} />
         </button>
@@ -114,10 +116,14 @@ function CalendarPicker({
             key={i}
             type="button"
             disabled={!cell.inMonth}
+            aria-hidden={!cell.inMonth || undefined}
+            aria-pressed={cell.inMonth ? cell.isSelected : undefined}
+            aria-current={cell.isToday ? "date" : undefined}
             onClick={() => cell.inMonth && handleSelect(cell.day)}
             className={cn(
-              "w-7 h-7 rounded-md text-xs flex items-center justify-center transition-colors cursor-pointer",
-              !cell.inMonth && "text-surface-700 cursor-default",
+              "w-8 h-8 rounded-md text-xs tabular-nums flex items-center justify-center transition-colors cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
+              !cell.inMonth && "text-surface-600 cursor-default",
               cell.inMonth && !cell.isSelected && !cell.isToday &&
                 "text-surface-300 hover:bg-surface-700/50",
               cell.isToday && !cell.isSelected &&
@@ -136,7 +142,7 @@ function CalendarPicker({
         <button
           type="button"
           onClick={() => onChange(today)}
-          className="text-xs text-accent-400 hover:text-accent-300 transition-colors cursor-pointer px-2 py-0.5 rounded hover:bg-surface-700/30"
+          className="text-xs font-medium text-accent-400 hover:text-accent-500 transition-colors cursor-pointer px-2 py-1 rounded-md hover:bg-surface-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
         >
           Today
         </button>
@@ -154,7 +160,10 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
   const chipRef = useRef<HTMLSpanElement>(null);
 
   const rawDate = node.attrs.date;
-  const dateObj = rawDate === "today" ? new Date() : parseISO(rawDate);
+  // A malformed date attribute (e.g. from pasted HTML) used to throw inside
+  // format() and take the whole Notes widget down with it.
+  const parsed = rawDate === "today" ? new Date() : parseISO(String(rawDate ?? ""));
+  const dateObj = isValid(parsed) ? parsed : new Date();
 
   // Day diff from "today" (midnight-aligned) to color the chip by urgency
   const startOfToday = new Date();
@@ -216,9 +225,9 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     // Position picker below the chip, clamped to viewport
-    const left = Math.min(rect.left, window.innerWidth - 230);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 264));
     const top = rect.bottom + 4;
-    setPickerPos({ left, top: top > window.innerHeight - 300 ? rect.top - 304 : top });
+    setPickerPos({ left, top: top > window.innerHeight - 340 ? Math.max(8, rect.top - 344) : top });
     setShowPicker((v) => !v);
   }, []);
 
@@ -237,7 +246,14 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
       data-date={node.attrs.date}
       data-urgency={urgency}
     >
-      <span ref={chipRef} onClick={handleChipClick} className="inline-flex items-center gap-1 cursor-pointer">
+      <span
+        ref={chipRef}
+        onClick={handleChipClick}
+        className="inline-flex items-center gap-1 cursor-pointer tabular-nums"
+        title={rawDate === "today" ? "Always shows today's date — click to pick a fixed date" : "Click to change the date"}
+        aria-haspopup="dialog"
+        aria-expanded={showPicker}
+      >
         <CalendarDays size={12} />
         {dateStr}
       </span>
@@ -251,7 +267,9 @@ export function DateChipView({ node, updateAttributes }: NodeViewProps) {
               top: `${pickerPos.top}px`,
               zIndex: 9999,
             }}
-            className="bg-surface-900 border border-surface-700/50 rounded-xl shadow-2xl p-3"
+            role="dialog"
+            aria-label="Pick a date"
+            className="bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-3"
             onMouseDown={(e) => e.stopPropagation()}
           >
             <CalendarPicker

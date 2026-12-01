@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { syncStorage } from "@/core/storage/chrome-storage.js";
+import { persistSyncStorage } from "./persist-storage.js";
 
 export type ThemeMode = "dark" | "light" | "system";
 
@@ -62,7 +62,7 @@ export const useThemeStore = create<ThemeStore>()(
     }),
     {
       name: "nova-tab-theme",
-      storage: syncStorage,
+      storage: persistSyncStorage,
     },
   ),
 );

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ChevronRight, TrendingUp } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { computeExercisePRs, formatShort, groupByExercise } from "./hevy-shared.js";
+import { computeExercisePRs, formatRelative, formatShort, parseLocalDate } from "./hevy-shared.js";
+import { SectionHeading } from "./health-helpers.js";
 import { ExerciseDetailModal } from "./HevyExerciseDetail.js";
 import { EmptyState } from "./EmptyState.js";
 
@@ -25,70 +26,86 @@ export function HevyPlateauFlags({ data, options }: WidgetRenderProps) {
     if (!data || data.rows.length === 0) return [];
     const cutoff = Date.now() - windowDays * 86400000;
     const inWindow = data.rows.filter((r) => {
-      const t = new Date(String(r.date ?? "")).getTime();
-      return !isNaN(t) && t >= cutoff;
+      const d = parseLocalDate(r.date);
+      return d != null && d.getTime() >= cutoff;
     });
-    const grouped = groupByExercise(inWindow);
     const { byExercise } = computeExercisePRs(inWindow);
     const out: { exercise: string; current: number; weeksSincePR: number; lastPRDate: string; sessions: number; unit: string }[] = [];
-    for (const [exercise, exRows] of grouped) {
-      const summary = byExercise.get(exercise);
-      if (!summary?.current || summary.sessions < minSessions) continue;
-      const last1RMpr = [...summary.prs].reverse().find((p) => p.type === "1rm");
-      if (!last1RMpr) continue;
-      const ageMs = Date.now() - new Date(last1RMpr.date).getTime();
-      const weeksSince = Math.floor(ageMs / (7 * 86400000));
+    for (const [exercise, summary] of byExercise) {
+      if (!summary.current || summary.sessions < minSessions) continue;
+      // Weeks since the best est-1RM in the window was set. (The first
+      // session is a baseline rather than a "PR" event, so read the date off
+      // the running best instead of the PR list.)
+      const bestDate = summary.current.bestDate;
+      const t = parseLocalDate(bestDate)?.getTime();
+      if (t == null) continue;
+      const weeksSince = Math.floor((Date.now() - t) / (7 * 86400000));
       if (weeksSince < staleWeeks) continue;
       out.push({
         exercise,
         current: Math.round(summary.current.best1RM),
         weeksSincePR: weeksSince,
-        lastPRDate: last1RMpr.date,
+        lastPRDate: bestDate,
         sessions: summary.sessions,
         unit: summary.unit,
       });
-      // Suppress: the variable `exRows` is intentionally referenced via grouped iteration.
-      void exRows;
     }
     return out.sort((a, b) => b.weeksSincePR - a.weeksSincePR);
   }, [data, staleWeeks, minSessions, windowDays]);
 
-  if (!data || flags.length === 0) {
+  if (!data || data.rows.length === 0) {
     return (
-      <EmptyState icon={TrendingUp} title="No plateaus" hint="Keep cooking" />
+      <EmptyState
+        icon={AlertTriangle}
+        title="No lift data"
+        hint="Bind the Hevy connector (sets mode) in widget settings"
+      />
+    );
+  }
+  if (flags.length === 0) {
+    return (
+      <EmptyState
+        icon={TrendingUp}
+        title="No plateaus"
+        hint={`Every lift with ${minSessions}+ sessions has set a best in the last ${staleWeeks} weeks`}
+      />
     );
   }
 
   return (
     <>
       <div className="h-full flex flex-col gap-2 overflow-hidden">
-        <div className="flex items-center justify-between flex-shrink-0">
-          <span className="text-sm font-semibold text-surface-100 flex items-center gap-1.5">
-            <AlertTriangle size={14} className="text-amber-400" />
-            Plateaus
-          </span>
-          <span className="text-xs text-surface-400">≥ {staleWeeks}w no PR</span>
-        </div>
-        <ul className="flex-1 min-h-0 overflow-auto pr-1 space-y-1">
+        <SectionHeading
+          icon={<AlertTriangle size={14} className="text-warning-default" aria-hidden />}
+          meta={`≥ ${staleWeeks}w without a PR`}
+        >
+          Plateaus
+        </SectionHeading>
+        <ul className="flex-1 min-h-0 overflow-auto pr-1">
           {flags.map((f) => (
-            <li
-              key={f.exercise}
-              onClick={() => setSelected(f.exercise)}
-              className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-surface-800/60 cursor-pointer border-b border-surface-800/40 last:border-0"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-sm text-surface-100 font-medium truncate">{f.exercise}</div>
-                <div className="text-xs text-surface-400 tabular-nums">
-                  Last PR: {formatShort(f.lastPRDate)} · {f.sessions} session{f.sessions === 1 ? "" : "s"}
+            <li key={f.exercise} className="border-b border-surface-800/40 last:border-0">
+              <button
+                type="button"
+                onClick={() => setSelected(f.exercise)}
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-surface-800/60 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm text-surface-100 font-medium truncate">{f.exercise}</div>
+                  <div className="text-xs text-surface-400 tabular-nums truncate" title={formatShort(f.lastPRDate)}>
+                    Best set {formatRelative(f.lastPRDate)} · {f.sessions} session{f.sessions === 1 ? "" : "s"}
+                  </div>
                 </div>
-              </div>
-              <div className="text-right flex-shrink-0">
-                <div className="text-sm tabular-nums text-surface-100 font-medium">
-                  {f.current}<span className="text-xs text-surface-500 ml-1 font-normal">{f.unit}</span>
+                <div className="text-right flex-shrink-0">
+                  <div className="text-sm tabular-nums text-surface-100 font-medium">
+                    {f.current}
+                    <span className="text-xs text-surface-400 ml-1 font-normal">{f.unit}</span>
+                  </div>
+                  <div className="text-xs text-warning-default tabular-nums mt-0.5 font-medium">
+                    {f.weeksSincePR}w stalled
+                  </div>
                 </div>
-                <div className="text-xs text-amber-400 tabular-nums mt-0.5 font-medium">{f.weeksSincePR}w</div>
-              </div>
-              <ChevronRight size={14} className="text-surface-500 flex-shrink-0" />
+                <ChevronRight size={14} className="text-surface-500 flex-shrink-0" aria-hidden />
+              </button>
             </li>
           ))}
         </ul>

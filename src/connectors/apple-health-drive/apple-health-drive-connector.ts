@@ -1,4 +1,4 @@
-import { BaseConnector } from "@/connectors/base-connector.js";
+import { BaseConnector, mapWithConcurrency, parseDateOption } from "@/connectors/base-connector.js";
 import type {
   ConnectorManifest,
   FetchResult,
@@ -32,22 +32,36 @@ interface DriveFile {
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
+/** HTTP failure from Drive, carrying the status for error classification. */
+class DriveHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly body: string = "",
+  ) {
+    super(message);
+    this.name = "DriveHttpError";
+  }
+}
+
 async function driveRequest<T>(path: string, token: string): Promise<T> {
   const res = await fetch(`${DRIVE_API}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    throw new Error(`Drive API ${res.status}: ${await res.text().catch(() => res.statusText)}`);
+    const body = await res.text().catch(() => "");
+    throw new DriveHttpError(res.status, `Drive API ${res.status}: ${res.statusText}`, body);
   }
   return (await res.json()) as T;
 }
 
 async function driveDownload(fileId: string, token: string): Promise<string> {
-  const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, {
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    throw new Error(`Drive download ${res.status}: ${res.statusText}`);
+    const body = await res.text().catch(() => "");
+    throw new DriveHttpError(res.status, `Drive download ${res.status}: ${res.statusText}`, body);
   }
   return res.text();
 }
@@ -68,8 +82,10 @@ async function listHealthAutoExportFiles(
   folderId: string,
   token: string,
 ): Promise<DriveFile[]> {
+  // Drive query strings are single-quoted; escape so an odd id can't break out
+  const safeId = folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   const q = encodeURIComponent(
-    `'${folderId}' in parents and name contains 'HealthAutoExport' and trashed=false`,
+    `'${safeId}' in parents and name contains 'HealthAutoExport' and trashed=false`,
   );
   const fields = encodeURIComponent("files(id,name,modifiedTime)");
   const json = await driveRequest<{ files: DriveFile[] }>(
@@ -175,6 +191,24 @@ function toStr(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
+/** The export's own calendar day ("2026-04-15 00:00:00 -0700" →
+ *  "2026-04-15") — the phone's local day, independent of the browser's
+ *  timezone (the ISO `date` column is a UTC instant). */
+function healthDay(raw: string | undefined | null): string {
+  if (!raw) return "";
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+  return m ? m[1]! : "";
+}
+
+/** Energy in kcal; Health Auto Export can be configured to emit kJ. */
+function toKcal(scalar: RawScalar | undefined): number | null {
+  const n = toNum(scalar?.qty);
+  if (n == null) return null;
+  const unit = (scalar?.units ?? "").toLowerCase();
+  if (unit === "kj") return Math.round((n / 4.184) * 10) / 10;
+  return n;
+}
+
 // ---------- Unified schema ----------
 
 /**
@@ -192,6 +226,8 @@ const UNIFIED_SCHEMA: Record<string, DataFieldDescriptor> = {
   kind: { type: "string", label: "Kind" },
   name: { type: "string", label: "Name" },
   date: { type: "datetime", label: "Date" },
+  // Phone-local calendar day of `date`, as written in the export
+  day: { type: "string", label: "Day" },
   source: { type: "string", label: "Source" },
   units: { type: "string", label: "Units" },
 
@@ -221,7 +257,8 @@ const UNIFIED_SCHEMA: Record<string, DataFieldDescriptor> = {
   workoutId: { type: "string", label: "Workout ID" },
   end: { type: "datetime", label: "End" },
   durationSec: { type: "number", label: "Duration (s)" },
-  calories: { type: "number", label: "Active Calories" },
+  calories: { type: "number", label: "Active Calories (kcal)" },
+  energyUnits: { type: "string", label: "Energy Units (as exported)" },
   stepCadence: { type: "number", label: "Step Cadence" },
   distance: { type: "number", label: "Distance" },
   distanceUnits: { type: "string", label: "Distance Units" },
@@ -247,6 +284,7 @@ function buildUnifiedRecords(
             kind: "metric",
             name: m.name,
             date: parseHealthDate(pt.date),
+            day: healthDay(pt.date),
             source: toStr(pt.source),
             units,
             min: toNum(pt.Min),
@@ -258,6 +296,7 @@ function buildUnifiedRecords(
             kind: "metric",
             name: m.name,
             date: parseHealthDate(pt.date),
+            day: healthDay(pt.date),
             source: toStr(pt.source),
             units,
             sleepStart: parseHealthDate(pt.sleepStart),
@@ -277,6 +316,7 @@ function buildUnifiedRecords(
             kind: "metric",
             name: m.name,
             date: parseHealthDate(pt.date),
+            day: healthDay(pt.date),
             source: toStr(pt.source),
             units,
             qty: toNum(pt.qty),
@@ -291,12 +331,15 @@ function buildUnifiedRecords(
         kind: "workout",
         name: toStr(w.name),
         date: parseHealthDate(w.start),
+        day: healthDay(w.start),
         workoutId: toStr(w.id),
         end: parseHealthDate(w.end),
         durationSec: toNum(w.duration),
         avg: toNum(w.avgHeartRate?.qty),
         max: toNum(w.maxHeartRate?.qty),
-        calories: toNum(w.activeEnergyBurned?.qty),
+        // Normalized to kcal; original unit kept for reference
+        calories: toKcal(w.activeEnergyBurned),
+        energyUnits: toStr(w.activeEnergyBurned?.units),
         stepCadence: toNum(w.stepCadence?.qty),
         distance: toNum(w.distance?.qty),
         distanceUnits: toStr(w.distance?.units),
@@ -323,6 +366,7 @@ function buildUnifiedRecords(
             kind: "workout-sample",
             name: toStr(w.name),
             date: parseHealthDate(s.date),
+            day: healthDay(s.date),
             source: toStr(s.source),
             units: toStr(s.units),
             series,
@@ -337,6 +381,10 @@ function buildUnifiedRecords(
             base.min = toNum(s.Min);
             base.max = toNum(s.Max);
             base.qty = toNum(s.qty);
+          } else if (series === "activeEnergy" && toStr(s.units).toLowerCase() === "kj") {
+            const kj = toNum(s.qty);
+            base.qty = kj == null ? null : Math.round((kj / 4.184) * 100) / 100;
+            base.units = "kcal";
           } else {
             base.qty = toNum(s.qty);
           }
@@ -388,8 +436,13 @@ function dedupeRecords(rows: NormalizedRecord[]): NormalizedRecord[] {
 interface FileCacheEntry {
   modifiedTime: string;
   includeWorkoutSamples: boolean;
+  /** Parser version that produced `records`; older entries are re-parsed so
+   *  new columns (e.g. `day`, kcal normalization) reach cached files too. */
+  version?: number;
   records: NormalizedRecord[];
 }
+
+const PARSER_VERSION = 2;
 type FolderCache = Record<string, FileCacheEntry>;
 
 const CACHE_PREFIX = "apple-health-cache:";
@@ -420,8 +473,15 @@ function applyDateFilter(
   endDate: string,
 ): NormalizedRecord[] {
   if (!startDate && !endDate) return rows;
-  const startMs = startDate ? new Date(startDate).getTime() : -Infinity;
-  const endMs = endDate ? new Date(endDate).getTime() + 86400000 : Infinity; // inclusive end day
+  // Bare YYYY-MM-DD values are local days; the end day is inclusive
+  const start = parseDateOption(startDate);
+  const end = parseDateOption(endDate);
+  const startMs = start
+    ? new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
+    : -Infinity;
+  const endMs = end
+    ? new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1).getTime()
+    : Infinity;
   return rows.filter((r) => {
     const raw = r.date;
     if (typeof raw !== "string" || !raw) return false;
@@ -531,8 +591,8 @@ export class AppleHealthDriveConnector extends BaseConnector {
       const files = await listHealthAutoExportFiles(folderId, token);
       if (files.length === 0) {
         return this.errorResult(
-          "API_ERROR",
-          "No HealthAutoExport*.json files in the selected folder",
+          "CONFIG_INVALID",
+          "No Health Auto Export files in that Drive folder yet — check the app's export folder, or pick another folder in Connectors.",
         );
       }
 
@@ -541,16 +601,24 @@ export class AppleHealthDriveConnector extends BaseConnector {
       // Files arrive newest-first (orderBy=name desc), which dedupeRecords
       // relies on so the freshest export of a day wins.
       const cache = await readFolderCache(folderId);
-      const perFile = await Promise.all(
-        files.map(async (f): Promise<[string, FileCacheEntry]> => {
+      let changed = Object.keys(cache).length !== files.length;
+      // At most 4 downloads at a time — a first sync of a long export
+      // history otherwise fires hundreds of parallel requests and trips
+      // Drive's per-user rate limit.
+      const perFile = await mapWithConcurrency(
+        files,
+        4,
+        async (f): Promise<[string, FileCacheEntry]> => {
           const cached = cache[f.id];
           if (
             cached &&
             cached.modifiedTime === (f.modifiedTime ?? "") &&
-            cached.includeWorkoutSamples === includeWorkoutSamples
+            cached.includeWorkoutSamples === includeWorkoutSamples &&
+            cached.version === PARSER_VERSION
           ) {
             return [f.id, cached];
           }
+          changed = true;
           const body = await driveDownload(f.id, token);
           let recs: NormalizedRecord[] = [];
           try {
@@ -560,12 +628,14 @@ export class AppleHealthDriveConnector extends BaseConnector {
           }
           return [
             f.id,
-            { modifiedTime: f.modifiedTime ?? "", includeWorkoutSamples, records: recs },
+            { modifiedTime: f.modifiedTime ?? "", includeWorkoutSamples, version: PARSER_VERSION, records: recs },
           ];
-        }),
+        },
       );
-      // Rewrite the cache from scratch so entries for deleted files drop out.
-      await writeFolderCache(folderId, Object.fromEntries(perFile));
+      // Rewrite the cache from scratch so entries for deleted files drop out —
+      // but only when something changed: the cache can be many MB, and
+      // rewriting it on every hourly refresh was pure storage churn.
+      if (changed) await writeFolderCache(folderId, Object.fromEntries(perFile));
 
       let records = dedupeRecords(perFile.flatMap(([, entry]) => entry.records));
       records = applyDateFilter(records, startDate, endDate);
@@ -588,16 +658,31 @@ export class AppleHealthDriveConnector extends BaseConnector {
       };
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Unknown error";
-      // Drive returns 401 on expired tokens — bubble that up as AUTH_EXPIRED
-      // so the UI can prompt for re-auth.
-      const isAuth = /\b401\b/.test(msg);
-      return this.errorResult(isAuth ? "AUTH_EXPIRED" : "API_ERROR", msg);
+      if (e instanceof DriveHttpError) {
+        // 401 → expired token (service worker refreshes and retries);
+        // 403 is overloaded on Drive: quota vs missing scope vs not shared
+        if (e.status === 401) return this.errorResult("AUTH_EXPIRED", msg);
+        if (e.status === 429 || (e.status === 403 && /rateLimitExceeded|userRateLimitExceeded|quota/i.test(e.body))) {
+          return this.errorResult("RATE_LIMITED", "Rate limit exceeded", 5 * 60_000);
+        }
+        if (e.status === 403 && /insufficient|scope/i.test(e.body)) return this.errorResult("AUTH_EXPIRED", msg);
+        if (e.status === 404) {
+          return this.errorResult(
+            "CONFIG_INVALID",
+            "The selected Drive folder is gone or no longer shared with you — pick the folder again in Connectors.",
+          );
+        }
+        return this.errorResult("API_ERROR", msg);
+      }
+      // Anything else is a network failure (fetch threw)
+      return this.errorResult("NETWORK_ERROR", msg);
     }
   }
 
   private errorResult(
     code: "AUTH_EXPIRED" | "RATE_LIMITED" | "NETWORK_ERROR" | "API_ERROR" | "CONFIG_INVALID",
     message: string,
+    retryAfterMs?: number,
   ): FetchResult {
     const empty: NormalizedDataSet = {
       schemaVersion: 1,
@@ -609,7 +694,7 @@ export class AppleHealthDriveConnector extends BaseConnector {
     return {
       success: false,
       data: empty,
-      error: { code, message },
+      error: { code, message, ...(retryAfterMs ? { retryAfterMs } : {}) },
       metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
     };
   }

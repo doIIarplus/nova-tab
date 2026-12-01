@@ -4,6 +4,8 @@ import { cn } from "@/lib/cn.js";
 import { useThemeStore, type ThemeMode } from "@/stores/theme-store.js";
 import { APP_THEMES } from "@/core/themes/app-themes.js";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
+import { buttonClass, iconButtonClass } from "@/components/ui/button-styles.js";
 import { isVaultConfigured, setupVault, removeVault, migrateCredentials } from "@/core/crypto/vault.js";
 import { useToastStore } from "@/stores/toast-store.js";
 import { getStorageUsage, type StorageUsage } from "@/core/storage/quota.js";
@@ -25,7 +27,7 @@ const SCALE_PRESETS = [
 ];
 
 const FONT_OPTIONS = [
-  { label: "System Default", value: "" },
+  { label: "System default", value: "" },
   { label: "Inter", value: "'Inter', system-ui, sans-serif" },
   { label: "SF Pro", value: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
   { label: "Georgia", value: "'Georgia', 'Times New Roman', serif" },
@@ -45,6 +47,15 @@ const MODE_OPTIONS: { id: ThemeMode; icon: typeof Moon; label: string }[] = [
 
 type SettingsTab = "appearance" | "typography" | "background" | "security";
 
+/** chrome.storage.sync rejects items over 8 KB, and the theme (including the
+ *  background URL) is synced — an inline data: image that large never saves. */
+const SYNC_ITEM_SAFE_BYTES = 6000;
+
+const fieldLabel = "text-xs font-medium text-surface-300 mb-2 block";
+const textInput =
+  "bg-surface-900 border border-surface-700 rounded-md px-3 h-9 text-sm text-surface-100 " +
+  "placeholder:text-surface-500 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30 transition-colors";
+
 export function GlobalSettings({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const addToast = useToastStore((s) => s.addToast);
@@ -62,6 +73,9 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
   const bgImageOpacity = useThemeStore((s) => s.bgImageOpacity);
   const setBgImageOpacity = useThemeStore((s) => s.setBgImageOpacity);
 
+  const bgImageTooLarge =
+    bgImage.startsWith("data:") && new Blob([bgImage]).size > SYNC_ITEM_SAFE_BYTES;
+
   const tabs: { id: SettingsTab; label: string }[] = [
     { id: "appearance", label: "Appearance" },
     { id: "typography", label: "Typography" },
@@ -70,28 +84,31 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <DialogOverlay onClose={onClose} label="Settings" className="fixed inset-0 z-[200] flex items-center justify-center">
+    <DialogOverlay onClose={onClose} label="Settings" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl w-[500px] max-w-[95vw] max-h-[85vh] flex flex-col">
+      <div className="relative bg-surface-900 ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60 w-[500px] max-w-[95vw] max-h-[85vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-800">
-          <h2 className="text-sm font-medium text-surface-200">Settings</h2>
-          <button onClick={onClose} aria-label="Close settings" className="text-surface-500 hover:text-surface-200 cursor-pointer transition-colors">
-            <X size={16} />
+        <div className="flex items-center justify-between px-6 pt-5 pb-3">
+          <h2 className="text-lg font-semibold text-surface-50">Settings</h2>
+          <button onClick={onClose} aria-label="Close settings" className={iconButtonClass("-mr-2")}>
+            <X size={20} />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-surface-800">
+        <div role="tablist" aria-label="Settings sections" className="flex px-3 border-b border-surface-800">
           {tabs.map((t) => (
             <button
               key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
               className={cn(
-                "flex-1 px-3 py-2 text-xs font-medium transition-colors cursor-pointer",
+                "flex-1 px-3 py-2 text-sm font-medium transition-colors cursor-pointer -mb-px border-b-2",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/40",
                 tab === t.id
-                  ? "text-accent-400 border-b-2 border-accent-400"
-                  : "text-surface-500 hover:text-surface-300",
+                  ? "text-accent-400 border-accent-400"
+                  : "text-surface-400 border-transparent hover:text-surface-200",
               )}
             >
               {t.label}
@@ -100,24 +117,26 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-5 space-y-5">
+        <div role="tabpanel" className="flex-1 overflow-auto px-6 py-5 space-y-6">
           {tab === "appearance" && (
             <>
               {/* Mode */}
               <div>
-                <label className="text-xs text-surface-500 mb-2 block">Mode</label>
-                <div className="flex gap-2">
+                <p className={fieldLabel} id="settings-mode">Mode</p>
+                <div className="flex gap-2" role="group" aria-labelledby="settings-mode">
                   {MODE_OPTIONS.map((m) => {
                     const Icon = m.icon;
                     return (
                       <button
                         key={m.id}
                         onClick={() => setMode(m.id)}
+                        aria-pressed={mode === m.id}
                         className={cn(
-                          "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer border",
+                          "flex-1 flex items-center justify-center gap-2 h-9 rounded-lg text-sm font-medium transition-colors cursor-pointer border",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                           mode === m.id
                             ? "bg-accent-500/15 text-accent-400 border-accent-500/30"
-                            : "bg-surface-850 text-surface-400 border-surface-700/50 hover:text-surface-300 hover:border-surface-600",
+                            : "bg-surface-850 text-surface-300 border-surface-700/50 hover:text-surface-100 hover:border-surface-600",
                         )}
                       >
                         <Icon size={14} />
@@ -130,14 +149,16 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
 
               {/* Theme presets */}
               <div>
-                <label className="text-xs text-surface-500 mb-2 block">Color Theme</label>
-                <div className="grid grid-cols-3 gap-2">
+                <p className={fieldLabel} id="settings-theme">Color theme</p>
+                <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="settings-theme">
                   {APP_THEMES.map((theme) => (
                     <button
                       key={theme.id}
                       onClick={() => setThemeId(theme.id)}
+                      aria-pressed={themeId === theme.id}
                       className={cn(
-                        "relative rounded-lg border p-2 transition-all cursor-pointer text-left",
+                        "relative rounded-lg border p-2 transition-colors cursor-pointer text-left",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                         themeId === theme.id
                           ? "border-accent-500 ring-1 ring-accent-500/30"
                           : "border-surface-700/50 hover:border-surface-600",
@@ -153,7 +174,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                           <div className="w-3 h-1.5 rounded-full" style={{ backgroundColor: theme.preview[2] }} />
                         </div>
                       </div>
-                      <p className="text-xs font-medium text-surface-300 truncate">{theme.name}</p>
+                      <p className="text-xs font-medium text-surface-200 truncate">{theme.name}</p>
                     </button>
                   ))}
                 </div>
@@ -165,11 +186,12 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
             <>
               {/* Font Family */}
               <div>
-                <label className="text-xs text-surface-500 mb-1 block">Font Family</label>
+                <label htmlFor="settings-font" className={fieldLabel}>Font</label>
                 <select
+                  id="settings-font"
                   value={fontFamily}
                   onChange={(e) => setFontFamily(e.target.value)}
-                  className="w-full bg-surface-850 border border-surface-700 rounded-lg px-3 py-2 text-sm text-surface-200 focus:outline-none focus:border-accent-500/50"
+                  className={cn(textInput, "w-full cursor-pointer")}
                 >
                   {FONT_OPTIONS.map((f) => (
                     <option key={f.value} value={f.value}>{f.label}</option>
@@ -180,7 +202,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                   className="mt-2 bg-surface-850 border border-surface-700/50 rounded-lg px-3 py-2.5"
                   style={{ fontFamily: fontFamily || undefined }}
                 >
-                  <p className="text-surface-500 text-xs mb-1">Preview</p>
+                  <p className="text-surface-400 text-xs mb-1">Preview</p>
                   <p className="text-surface-200 text-sm">
                     The quick brown fox jumps over the lazy dog.
                   </p>
@@ -193,7 +215,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
               {/* Text Scale */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs text-surface-500">Text Scale</label>
+                  <label htmlFor="settings-scale" className="text-xs font-medium text-surface-300">Text size</label>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-surface-400 tabular-nums w-10 text-right">
                       {Math.round(textScale * 100)}%
@@ -201,15 +223,17 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                     {textScale !== 1 && (
                       <button
                         onClick={() => setTextScale(1)}
-                        className="p-0.5 text-surface-600 hover:text-surface-200 cursor-pointer transition-colors"
+                        className={iconButtonClass("p-1")}
                         title="Reset to default"
+                        aria-label="Reset text size"
                       >
-                        <RotateCcw size={12} />
+                        <RotateCcw size={14} />
                       </button>
                     )}
                   </div>
                 </div>
                 <input
+                  id="settings-scale"
                   type="range"
                   min={0.75}
                   max={1.5}
@@ -223,11 +247,13 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                     <button
                       key={p.label}
                       onClick={() => setTextScale(p.value)}
+                      aria-pressed={textScale === p.value}
                       className={cn(
-                        "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border",
+                        "px-2.5 h-7 rounded-lg text-xs font-medium transition-colors cursor-pointer border",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                         textScale === p.value
                           ? "bg-accent-500/20 text-accent-400 border-accent-500/30"
-                          : "bg-surface-850 text-surface-400 border-surface-700/50 hover:text-surface-300",
+                          : "bg-surface-850 text-surface-300 border-surface-700/50 hover:text-surface-100",
                       )}
                     >
                       {p.label}
@@ -242,35 +268,46 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
             <>
               {/* Background Image */}
               <div>
-                <label className="text-xs text-surface-500 mb-1 block">Background Image URL</label>
+                <label htmlFor="settings-bg" className={fieldLabel}>Background image URL</label>
                 <div className="flex gap-2">
                   <input
+                    id="settings-bg"
+                    type="url"
                     value={bgImage}
-                    onChange={(e) => setBgImage(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="flex-1 bg-surface-850 border border-surface-700 rounded-lg px-3 py-2 text-sm text-surface-200 placeholder:text-surface-600 focus:outline-none focus:border-accent-500/50"
+                    onChange={(e) => setBgImage(e.target.value.trim())}
+                    placeholder="https://images.unsplash.com/…"
+                    aria-invalid={bgImageTooLarge}
+                    aria-describedby={bgImageTooLarge ? "settings-bg-error" : undefined}
+                    className={cn(
+                      textInput,
+                      "flex-1 min-w-0",
+                      bgImageTooLarge && "border-danger-default focus:border-danger-default focus:ring-danger-default/30",
+                    )}
                   />
                   {bgImage && (
-                    <button
-                      onClick={() => setBgImage("")}
-                      className="px-3 py-2 text-xs text-red-400 hover:text-red-300 bg-surface-850 border border-surface-700 rounded-lg cursor-pointer transition-colors"
-                    >
+                    <button onClick={() => setBgImage("")} className={buttonClass("secondary")}>
                       Clear
                     </button>
                   )}
                 </div>
+                {bgImageTooLarge && (
+                  <p id="settings-bg-error" role="alert" className="text-xs text-danger-default mt-1">
+                    This image is embedded in the URL and is too large to save. Use a link to a hosted image instead.
+                  </p>
+                )}
               </div>
 
               {/* Opacity */}
               {bgImage && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs text-surface-500">Image Opacity</label>
+                    <label htmlFor="settings-bg-opacity" className="text-xs font-medium text-surface-300">Image opacity</label>
                     <span className="text-xs text-surface-400 tabular-nums">
                       {Math.round(bgImageOpacity * 100)}%
                     </span>
                   </div>
                   <input
+                    id="settings-bg-opacity"
                     type="range"
                     min={0.03}
                     max={1}
@@ -288,7 +325,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
                   <div className="absolute inset-0 bg-surface-950" />
                   <div
                     className="absolute inset-0 bg-cover bg-center"
-                    style={{ backgroundImage: `url(${bgImage})`, opacity: bgImageOpacity }}
+                    style={{ backgroundImage: `url(${JSON.stringify(bgImage)})`, opacity: bgImageOpacity }}
                   />
                   <div className="absolute inset-0 flex items-center justify-center">
                     <div className="bg-surface-900/80 backdrop-blur-sm rounded-lg px-4 py-2 border border-surface-700/50">
@@ -299,10 +336,10 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
               )}
 
               {!bgImage && (
-                <div className="flex flex-col items-center justify-center py-8 text-surface-600">
-                  <Image size={20} className="mb-2 opacity-40" />
-                  <p className="text-xs">Paste an image URL above to set a background</p>
-                  <p className="text-xs text-surface-700 mt-1">Tip: Use Unsplash for free high-quality images</p>
+                <div className="flex flex-col items-center justify-center py-8 text-center">
+                  <Image size={20} className="mb-2 text-surface-500" aria-hidden />
+                  <p className="text-sm text-surface-300">No background image</p>
+                  <p className="text-xs text-surface-500 mt-1">Paste an image link above — Unsplash has free, high-quality photos.</p>
                 </div>
               )}
             </>
@@ -312,11 +349,8 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end px-5 py-3 border-t border-surface-800">
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 text-sm text-white bg-accent-500 hover:bg-accent-600 rounded-lg transition-colors cursor-pointer"
-          >
+        <div className="flex items-center justify-end px-6 py-4 border-t border-surface-800">
+          <button onClick={onClose} className={buttonClass("primary")}>
             Done
           </button>
         </div>
@@ -331,6 +365,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
   const [vaultEnabled, setVaultEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [confirmDisable, setConfirmDisable] = useState(false);
   const vaultTimeout = useThemeStore((s) => s.vaultTimeout ?? 480);
   const setVaultTimeout = useThemeStore((s) => s.setVaultTimeout);
 
@@ -347,20 +382,29 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
       setVaultEnabled(true);
       addToast("Encryption enabled — credentials are now encrypted", "success");
     } catch (e) {
-      addToast(e instanceof Error ? e.message : "Failed to set up vault", "error");
+      addToast(
+        e instanceof Error
+          ? `Couldn't enable encryption — ${e.message}`
+          : "Couldn't enable encryption — make sure your device supports passkeys and try again",
+        "error",
+      );
     } finally {
       setBusy(false);
     }
   }
 
   async function handleDisable() {
+    setConfirmDisable(false);
     setBusy(true);
     try {
       await removeVault();
       setVaultEnabled(false);
       addToast("Encryption removed — credentials are stored in plaintext", "info");
     } catch (e) {
-      addToast(e instanceof Error ? e.message : "Failed to remove vault", "error");
+      addToast(
+        e instanceof Error ? `Couldn't remove encryption — ${e.message}` : "Couldn't remove encryption — try again",
+        "error",
+      );
     } finally {
       setBusy(false);
     }
@@ -369,19 +413,19 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
   return (
     <div className="space-y-4">
       <div>
-        <label className="text-xs text-surface-500 mb-2 block">Credential Encryption</label>
+        <p className={fieldLabel}>Credential encryption</p>
         <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
           <div className="flex items-start gap-3">
             {vaultEnabled ? (
-              <ShieldCheck size={20} className="text-green-400 mt-0.5 shrink-0" />
+              <ShieldCheck size={20} className="text-success-default mt-0.5 shrink-0" />
             ) : (
               <Shield size={20} className="text-surface-500 mt-0.5 shrink-0" />
             )}
             <div className="flex-1">
               <p className="text-sm font-medium text-surface-200">
-                {vaultEnabled === null ? "Checking..." : vaultEnabled ? "Encryption enabled" : "Encryption disabled"}
+                {vaultEnabled === null ? "Checking…" : vaultEnabled ? "Encryption on" : "Encryption off"}
               </p>
-              <p className="text-xs text-surface-500 mt-1">
+              <p className="text-xs text-surface-400 mt-1">
                 {vaultEnabled
                   ? "API keys and tokens are encrypted with AES-256-GCM. You'll authenticate with your passkey once per browser session to unlock."
                   : "Enable encryption to protect API keys and credentials stored by connectors. Uses a passkey (fingerprint, Face ID, or Windows Hello) for authentication."}
@@ -394,9 +438,9 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
               <Loader2 size={16} className="text-surface-500 animate-spin" />
             ) : vaultEnabled ? (
               <button
-                onClick={handleDisable}
+                onClick={() => setConfirmDisable(true)}
                 disabled={busy}
-                className="flex items-center gap-2 px-3 py-1.5 text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                className={buttonClass("danger", "sm")}
               >
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Shield size={14} />}
                 Remove encryption
@@ -405,7 +449,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
               <button
                 onClick={handleEnable}
                 disabled={busy}
-                className="flex items-center gap-2 px-3 py-1.5 text-xs text-accent-400 hover:text-accent-300 bg-accent-500/10 hover:bg-accent-500/20 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                className={buttonClass("primary", "sm")}
               >
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
                 Enable encryption with passkey
@@ -417,18 +461,19 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
 
       {vaultEnabled && (
         <div>
-          <label className="text-xs text-surface-500 mb-2 block">Auto-Lock Timeout</label>
+          <label htmlFor="settings-vault-timeout" className={fieldLabel}>Auto-lock</label>
           <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4">
             <div className="flex items-start gap-3">
               <Timer size={16} className="text-surface-400 mt-0.5 shrink-0" />
               <div className="flex-1 space-y-2">
-                <p className="text-xs text-surface-500">
-                  Require passkey re-authentication after a period of inactivity.
+                <p className="text-xs text-surface-400">
+                  Ask for your passkey again after this long.
                 </p>
                 <select
+                  id="settings-vault-timeout"
                   value={vaultTimeout}
                   onChange={(e) => setVaultTimeout(Number(e.target.value))}
-                  className="w-full px-3 py-1.5 text-xs text-surface-200 bg-surface-800 border border-surface-700/50 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-500/50 cursor-pointer"
+                  className={cn(textInput, "w-full cursor-pointer")}
                 >
                   {VAULT_TIMEOUT_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -440,7 +485,7 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
         </div>
       )}
 
-      <p className="text-xs text-surface-600 leading-relaxed">
+      <p className="text-xs text-surface-500 leading-relaxed">
         Encryption protects credentials at rest in browser storage. The encryption key is derived from your passkey
         using the WebAuthn PRF extension and stored only in session memory.
         Requires a platform authenticator that supports PRF (most modern devices do).
@@ -448,12 +493,12 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
 
       {/* Storage Usage */}
       <div>
-        <label className="text-xs text-surface-500 mb-2 block">Storage Usage</label>
+        <p className={fieldLabel}>Storage usage</p>
         {usage ? (
           <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4 space-y-3">
             <div className="flex items-baseline justify-between">
-              <span className="text-sm font-medium text-surface-200">{usage.formatted}</span>
-              <span className="text-xs text-surface-500">{usage.keyCount} keys</span>
+              <span className="text-sm font-medium text-surface-100 tabular-nums">{usage.formatted}</span>
+              <span className="text-xs text-surface-400 tabular-nums">{usage.keyCount.toLocaleString()} keys</span>
             </div>
 
             {/* Progress bar */}
@@ -461,12 +506,12 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
               <div
                 className={cn(
                   "h-full rounded-full transition-all",
-                  usage.percentUsed > 80 ? "bg-red-400" : usage.percentUsed > 50 ? "bg-yellow-400" : "bg-accent-500",
+                  usage.percentUsed > 80 ? "bg-danger-default" : usage.percentUsed > 50 ? "bg-warning-default" : "bg-accent-500",
                 )}
                 style={{ width: `${Math.min(usage.percentUsed, 100)}%` }}
               />
             </div>
-            <p className="text-xs text-surface-600">
+            <p className="text-xs text-surface-400 tabular-nums">
               {usage.percentUsed < 0.1 ? "<0.1" : usage.percentUsed.toFixed(1)}% of 512 MB soft limit
             </p>
 
@@ -475,8 +520,8 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
               <div className="pt-2 border-t border-surface-700/50 space-y-1">
                 {usage.breakdown.slice(0, 8).map((entry) => (
                   <div key={entry.prefix} className="flex items-center justify-between text-xs">
-                    <span className="text-surface-400 font-mono">{entry.prefix}</span>
-                    <span className="text-surface-500">
+                    <span className="text-surface-300 font-mono">{entry.prefix}</span>
+                    <span className="text-surface-400 tabular-nums">
                       {entry.count} key{entry.count !== 1 ? "s" : ""} · {formatBreakdownBytes(entry.bytes)}
                     </span>
                   </div>
@@ -486,10 +531,20 @@ function SecurityTab({ addToast }: { addToast: (msg: string, type: "success" | "
           </div>
         ) : (
           <div className="bg-surface-850 border border-surface-700/50 rounded-lg p-4 flex items-center justify-center">
-            <Loader2 size={16} className="text-surface-500 animate-spin" />
+            <Loader2 size={16} className="text-surface-500 animate-spin" aria-label="Loading storage usage" />
           </div>
         )}
       </div>
+
+      {confirmDisable && (
+        <ConfirmDialog
+          title="Remove encryption?"
+          message="Your connector API keys and tokens will be decrypted and stored in plain text in this browser profile. You can turn encryption back on at any time."
+          confirmLabel="Remove encryption"
+          onConfirm={handleDisable}
+          onCancel={() => setConfirmDisable(false)}
+        />
+      )}
     </div>
   );
 }

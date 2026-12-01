@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { GripVertical, Settings, X, RefreshCw, Loader2, Copy, CopyPlus } from "lucide-react";
+import { GripVertical, Settings, X, RefreshCw, Copy, CopyPlus, AlertCircle, HelpCircle } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { WidgetConfig } from "@/core/types/widget.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
@@ -9,6 +9,7 @@ import { useWidgetData } from "@/widgets/base/useWidgetData.js";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog.js";
 import { useToastStore } from "@/stores/toast-store.js";
 import { ErrorBoundary } from "@/components/ErrorBoundary.js";
+import { EmptyState } from "@/widgets/displays/EmptyState.js";
 
 import { ClockWidget } from "@/widgets/displays/ClockWidget.js";
 import { QuickLinksWidget } from "@/widgets/displays/QuickLinksWidget.js";
@@ -148,7 +149,7 @@ export function WidgetShell({ config }: WidgetShellProps) {
     return (
       <WidgetFrame config={config} showHeader={showHeader} onRemove={() => removeWidget(config.instanceId)} onCopy={() => copyWidget(config.instanceId)} onDuplicate={() => duplicateWidget(config.instanceId)}>
         <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
-          <ErrorBoundary fallbackLabel={config.title}>
+          <ErrorBoundary fallbackLabel={config.title} resetKey={config.updatedAt}>
             <StaticComponent config={config} />
           </ErrorBoundary>
         </div>
@@ -215,20 +216,15 @@ function DataWidgetShell({
       lastUpdatedAt={lastUpdatedAt}
     >
       <div ref={contentRef} className="flex-1 overflow-hidden p-3" style={contentZoom ? { zoom: contentZoom } : undefined}>
-        <ErrorBoundary fallbackLabel={config.title}>
+        <ErrorBoundary fallbackLabel={config.title} resetKey={config.updatedAt}>
           {dataStatus === "error" && !data && errors.length > 0 ? (
-            <div className="h-full flex flex-col items-center justify-center gap-2 text-center p-2">
-              <p className="text-sm text-red-400 font-medium">Couldn't load data</p>
-              <p className="text-xs text-surface-400 max-w-[250px] line-clamp-3">
-                {errors[0]?.message}
-              </p>
-              <button
-                onClick={refetch}
-                className="mt-1 px-2.5 py-1 rounded-md text-xs font-medium text-surface-200 bg-surface-800 hover:bg-surface-700 transition-colors cursor-pointer"
-              >
-                Try again
-              </button>
-            </div>
+            <EmptyState
+              icon={AlertCircle}
+              tone="danger"
+              title="Couldn't load data"
+              description={errors[0]?.message}
+              action={{ label: "Try again", onClick: refetch }}
+            />
           ) : DataComponent ? (
             <DataComponent
               config={config}
@@ -241,13 +237,48 @@ function DataWidgetShell({
               onUpdateOption={handleUpdateOption}
             />
           ) : (
-            <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-              Unknown display: {config.displayTypeId}
-            </div>
+            <EmptyState
+              icon={HelpCircle}
+              title="This widget type isn't available"
+              description={`"${config.displayTypeId}" may come from a newer version of Nova Tab. Change its display type in settings or remove it.`}
+            />
           )}
         </ErrorBoundary>
       </div>
     </WidgetFrame>
+  );
+}
+
+const PASTE_HINT =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V";
+
+const chromeButton =
+  "p-1.5 rounded-md text-surface-500 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40";
+
+function StatusDot({
+  status,
+  lastUpdatedAt,
+  className,
+}: {
+  status: "stale" | "error";
+  lastUpdatedAt?: number | null;
+  className?: string;
+}) {
+  const label =
+    (status === "error" ? "Last refresh failed" : "Data may be out of date") +
+    (lastUpdatedAt ? ` — updated ${formatAgo(lastUpdatedAt)}` : "");
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        "w-2 h-2 rounded-full shrink-0",
+        status === "error" ? "bg-danger-default" : "bg-warning-default",
+        className,
+      )}
+    />
   );
 }
 
@@ -288,7 +319,7 @@ function WidgetFrame({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const addToast = useToastStore((s) => s.addToast);
 
-  const handleCopy = () => { onCopy(); addToast("Widget copied to clipboard", "success"); };
+  const handleCopy = () => { onCopy(); addToast(`Widget copied — press ${PASTE_HINT} on any page to paste`, "success"); };
   const handleDuplicate = () => { onDuplicate(); addToast("Widget duplicated", "success"); };
   const handleRemove = () => { setConfirmRemove(false); onRemove(); addToast("Widget removed", "info"); };
 
@@ -298,7 +329,7 @@ function WidgetFrame({
         className={cn(
           "h-full flex flex-col rounded-xl border border-surface-800/50 relative group/widget",
           "bg-surface-900/80 backdrop-blur-sm overflow-hidden",
-          "transition-shadow duration-200 hover:shadow-lg hover:shadow-black/20",
+          "transition-shadow duration-200 hover:shadow-sm",
         )}
         style={{
           backgroundColor: config.style?.backgroundColor,
@@ -308,8 +339,11 @@ function WidgetFrame({
       >
         {showHeader && (
           <div className="flex items-center gap-0.5 px-2 py-1 border-b border-surface-800/50">
-            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-surface-500 hover:text-surface-300">
-              <GripVertical size={14} />
+            <div
+              className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-surface-500 hover:text-surface-300"
+              title="Drag to move"
+            >
+              <GripVertical size={14} aria-hidden />
             </div>
             <span
               className="text-xs font-medium text-surface-300 flex-1 truncate"
@@ -318,109 +352,48 @@ function WidgetFrame({
               {config.title}
             </span>
             {(dataStatus === "stale" || dataStatus === "error") && (
-              <span
-                title={
-                  (dataStatus === "error" ? "Last refresh failed" : "Data may be out of date") +
-                  (lastUpdatedAt ? ` — updated ${formatAgo(lastUpdatedAt)}` : "")
-                }
-                className={cn(
-                  "w-1.5 h-1.5 rounded-full shrink-0 mx-1",
-                  dataStatus === "error" ? "bg-red-400" : "bg-amber-400",
-                )}
-              />
+              <StatusDot status={dataStatus} lastUpdatedAt={lastUpdatedAt} className="mx-1" />
             )}
             {onRefresh && (
               <button
                 onClick={onRefresh}
                 disabled={isLoading}
-                aria-label="Refresh"
-                className={cn(
-                  "p-1.5 transition-colors cursor-pointer",
-                  isLoading ? "text-accent-400" : "text-surface-600 hover:text-surface-200",
-                )}
+                aria-label={isLoading ? "Refreshing" : "Refresh"}
+                title="Refresh"
+                className={cn(chromeButton, isLoading && "text-accent-400 hover:text-accent-400")}
               >
-                <RefreshCw size={12} className={isLoading ? "animate-spin" : ""} />
+                <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
               </button>
             )}
-            <button
-              onClick={handleCopy}
-              aria-label="Copy widget"
-              title="Copy"
-              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <Copy size={12} />
-            </button>
-            <button
-              onClick={handleDuplicate}
-              aria-label="Duplicate widget"
-              title="Duplicate"
-              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <CopyPlus size={12} />
-            </button>
-            <button
-              onClick={() => setShowSettings(true)}
-              aria-label="Settings"
-              className="p-1.5 text-surface-600 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <Settings size={12} />
-            </button>
-            <button
-              onClick={() => setConfirmRemove(true)}
-              aria-label="Remove widget"
-              className="p-1.5 text-surface-600 hover:text-red-400 transition-colors cursor-pointer"
-            >
-              <X size={12} />
-            </button>
+            <WidgetActions
+              onCopy={handleCopy}
+              onDuplicate={handleDuplicate}
+              onSettings={() => setShowSettings(true)}
+              onRemove={() => setConfirmRemove(true)}
+            />
           </div>
         )}
         {!showHeader && (dataStatus === "stale" || dataStatus === "error") && (
-          <span
-            title={
-              (dataStatus === "error" ? "Last refresh failed" : "Data may be out of date") +
-              (lastUpdatedAt ? ` — updated ${formatAgo(lastUpdatedAt)}` : "")
-            }
-            className={cn(
-              "absolute top-1.5 left-1.5 z-20 w-1.5 h-1.5 rounded-full",
-              dataStatus === "error" ? "bg-red-400" : "bg-amber-400",
-            )}
+          <StatusDot
+            status={dataStatus}
+            lastUpdatedAt={lastUpdatedAt}
+            className="absolute top-1.5 left-1.5 z-20"
           />
         )}
         {!showHeader && (
-          <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 focus-within:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg px-0.5 py-0.5">
-            <div className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 text-surface-500 hover:text-surface-200 transition-colors" aria-label="Drag to move">
-              <GripVertical size={12} />
+          <div className="absolute top-1 right-1 z-20 flex items-center gap-0.5 opacity-0 hover:opacity-100 group-hover/widget:opacity-100 focus-within:opacity-100 transition-opacity duration-200 bg-surface-900/80 backdrop-blur-sm rounded-lg p-0.5 ring-1 ring-surface-800/50">
+            <div
+              className="widget-drag-handle cursor-grab active:cursor-grabbing p-1.5 text-surface-500 hover:text-surface-200 transition-colors"
+              title="Drag to move"
+            >
+              <GripVertical size={14} aria-hidden />
             </div>
-            <button
-              onClick={handleCopy}
-              aria-label="Copy widget"
-              title="Copy"
-              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <Copy size={12} />
-            </button>
-            <button
-              onClick={handleDuplicate}
-              aria-label="Duplicate widget"
-              title="Duplicate"
-              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <CopyPlus size={12} />
-            </button>
-            <button
-              onClick={() => setShowSettings(true)}
-              aria-label="Settings"
-              className="p-1.5 text-surface-500 hover:text-surface-200 transition-colors cursor-pointer"
-            >
-              <Settings size={12} />
-            </button>
-            <button
-              onClick={() => setConfirmRemove(true)}
-              aria-label="Remove widget"
-              className="p-1.5 text-surface-500 hover:text-red-400 transition-colors cursor-pointer"
-            >
-              <X size={12} />
-            </button>
+            <WidgetActions
+              onCopy={handleCopy}
+              onDuplicate={handleDuplicate}
+              onSettings={() => setShowSettings(true)}
+              onRemove={() => setConfirmRemove(true)}
+            />
           </div>
         )}
         {children}
@@ -435,13 +408,47 @@ function WidgetFrame({
       {confirmRemove && createPortal(
         <ConfirmDialog
           title="Remove widget?"
-          message={`This will remove "${config.title}" from the dashboard.`}
-          confirmLabel="Remove"
+          message={`“${config.title}” will be removed from this page.`}
+          confirmLabel="Remove widget"
           onConfirm={handleRemove}
           onCancel={() => setConfirmRemove(false)}
         />,
         document.body,
       )}
+    </>
+  );
+}
+
+function WidgetActions({
+  onCopy,
+  onDuplicate,
+  onSettings,
+  onRemove,
+}: {
+  onCopy: () => void;
+  onDuplicate: () => void;
+  onSettings: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <>
+      <button onClick={onCopy} aria-label="Copy widget" title="Copy" className={chromeButton}>
+        <Copy size={14} />
+      </button>
+      <button onClick={onDuplicate} aria-label="Duplicate widget" title="Duplicate" className={chromeButton}>
+        <CopyPlus size={14} />
+      </button>
+      <button onClick={onSettings} aria-label="Widget settings" title="Settings" className={chromeButton}>
+        <Settings size={14} />
+      </button>
+      <button
+        onClick={onRemove}
+        aria-label="Remove widget"
+        title="Remove"
+        className={cn(chromeButton, "hover:text-danger-default")}
+      >
+        <X size={14} />
+      </button>
     </>
   );
 }

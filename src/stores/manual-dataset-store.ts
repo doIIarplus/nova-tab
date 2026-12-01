@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { localStorage_ } from "@/core/storage/chrome-storage.js";
+import { persistLocalStorage } from "./persist-storage.js";
 import type { DataFieldDescriptor, NormalizedRecord } from "@/core/types/common.js";
 
 export interface ManualDatasetConfig {
@@ -55,7 +55,7 @@ export const useManualDatasetStore = create<ManualDatasetStore>()(
     }),
     {
       name: "nova-tab-manual-datasets",
-      storage: localStorage_,
+      storage: persistLocalStorage,
     },
   ),
 );

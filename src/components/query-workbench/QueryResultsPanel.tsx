@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import {
   Table, List, BarChart3, LineChart, PieChart, Grid3x3,
-  Calendar, AlignLeft,
+  Calendar, AlignLeft, AlertCircle, Play, SearchX, Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import type { DataTable } from "@/core/types/common.js";
@@ -19,14 +19,14 @@ import { Timeline } from "@/widgets/displays/Timeline.js";
 type VizTab = "table" | "bar" | "line" | "pie" | "heatmap" | "list" | "calendar" | "timeline";
 
 const vizTabs: { id: VizTab; label: string; icon: React.ReactNode }[] = [
-  { id: "table", label: "Table", icon: <Table size={12} /> },
-  { id: "bar", label: "Bar", icon: <BarChart3 size={12} /> },
-  { id: "line", label: "Line", icon: <LineChart size={12} /> },
-  { id: "pie", label: "Pie", icon: <PieChart size={12} /> },
-  { id: "heatmap", label: "Heat", icon: <Grid3x3 size={12} /> },
-  { id: "list", label: "List", icon: <List size={12} /> },
-  { id: "calendar", label: "Cal", icon: <Calendar size={12} /> },
-  { id: "timeline", label: "Time", icon: <AlignLeft size={12} /> },
+  { id: "table", label: "Table", icon: <Table size={14} /> },
+  { id: "bar", label: "Bar", icon: <BarChart3 size={14} /> },
+  { id: "line", label: "Line", icon: <LineChart size={14} /> },
+  { id: "pie", label: "Pie", icon: <PieChart size={14} /> },
+  { id: "heatmap", label: "Heatmap", icon: <Grid3x3 size={14} /> },
+  { id: "list", label: "List", icon: <List size={14} /> },
+  { id: "calendar", label: "Calendar", icon: <Calendar size={14} /> },
+  { id: "timeline", label: "Timeline", icon: <AlignLeft size={14} /> },
 ];
 
 interface QueryResultsPanelProps {
@@ -34,9 +34,12 @@ interface QueryResultsPanelProps {
   isLoading: boolean;
   error: string | null;
   durationMs: number | null;
+  /** True when nothing is selected yet — tailors the empty state. */
+  noSources?: boolean;
+  onRun?: () => void;
 }
 
-export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryResultsPanelProps) {
+export function QueryResultsPanel({ data, isLoading, error, durationMs, noSources, onRun }: QueryResultsPanelProps) {
   const [activeTab, setActiveTab] = useState<VizTab>("table");
 
   // Auto-detect best viz based on data shape
@@ -56,23 +59,29 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
     return "table";
   }, [data]);
 
-  if (error) {
+  if (isLoading) {
     return (
-      <div className="h-full flex items-center justify-center p-4">
-        <div className="text-center">
-          <p className="text-sm text-red-400 mb-1">Query Error</p>
-          <p className="text-xs text-surface-400 max-w-md font-mono">{error}</p>
+      <div className="h-full flex items-center justify-center" role="status">
+        <div className="flex items-center gap-2 text-surface-400">
+          <Loader2 size={16} className="animate-spin text-accent-400" />
+          <span className="text-sm">Running query…</span>
         </div>
       </div>
     );
   }
 
-  if (isLoading) {
+  if (error) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <div className="flex items-center gap-2 text-surface-400">
-          <div className="w-4 h-4 border-2 border-accent-400 border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm">Running query...</span>
+      <div className="h-full flex items-center justify-center p-4" role="alert">
+        <div className="max-w-lg w-full rounded-xl bg-danger-muted ring-1 ring-danger-subtle p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-danger-default mb-1">
+            <AlertCircle size={16} />
+            The query didn't run
+          </div>
+          <p className="text-sm text-surface-200 font-mono break-words">{error}</p>
+          <p className="text-xs text-surface-400 mt-2">
+            Check table and column names against the sidebar, fix the query, then run it again.
+          </p>
         </div>
       </div>
     );
@@ -80,8 +89,39 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
 
   if (!data) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        Run a query to see results
+      <div className="h-full flex flex-col items-center justify-center gap-2 text-center p-4">
+        <Play size={20} className="text-surface-500" />
+        <p className="text-sm font-medium text-surface-300">
+          {noSources ? "Results appear here" : "Run the query to see results"}
+        </p>
+        <p className="text-xs text-surface-500">
+          {noSources
+            ? "Choose data above, then run your query."
+            : "Run uses cached data. Fetch live pulls fresh data from the API first."}
+        </p>
+        {!noSources && onRun && (
+          <button
+            onClick={onRun}
+            className="mt-1 flex items-center gap-1 h-7 px-2 text-xs font-medium rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
+          >
+            <Play size={12} /> Run
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (data.rows.length === 0) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-2 text-center p-4">
+        <SearchX size={20} className="text-surface-500" />
+        <p className="text-sm font-medium text-surface-300">No rows match</p>
+        <p className="text-xs text-surface-500 max-w-sm">
+          Loosen the filters or time range, or use Fetch live if the cached data is out of date.
+        </p>
+        {durationMs !== null && (
+          <p className="text-xs text-surface-500 tabular-nums">Ran in {durationMs.toLocaleString()} ms</p>
+        )}
       </div>
     );
   }
@@ -110,17 +150,21 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
   return (
     <div className="h-full flex flex-col">
       {/* Viz tabs */}
-      <div className="flex items-center gap-0.5 px-3 py-1.5 border-b border-surface-800/50 shrink-0">
+      <div className="flex items-center gap-0.5 px-3 py-1.5 border-b border-surface-800/50 shrink-0 overflow-x-auto" role="tablist" aria-label="Result view">
         {vizTabs.map((tab) => (
           <button
             key={tab.id}
+            role="tab"
+            aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
+            title={suggestedTab === tab.id && activeTab !== tab.id ? "Suggested for this data" : undefined}
             className={cn(
-              "flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
+              "flex items-center gap-1 px-2 h-7 text-xs rounded-md transition-colors cursor-pointer shrink-0",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
               activeTab === tab.id
-                ? "bg-surface-800 text-surface-200"
-                : "text-surface-500 hover:text-surface-300 hover:bg-surface-800/50",
-              suggestedTab === tab.id && activeTab !== tab.id && "ring-1 ring-accent-500/30",
+                ? "bg-surface-800 text-surface-100 font-medium"
+                : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/50",
+              suggestedTab === tab.id && activeTab !== tab.id && "ring-1 ring-accent-500/40 text-accent-400",
             )}
           >
             {tab.icon}
@@ -128,8 +172,8 @@ export function QueryResultsPanel({ data, isLoading, error, durationMs }: QueryR
           </button>
         ))}
         {durationMs !== null && (
-          <span className="ml-auto text-xs text-surface-600">
-            {data.rows.length.toLocaleString()} rows &middot; {durationMs}ms
+          <span className="ml-auto pl-3 text-xs text-surface-400 tabular-nums shrink-0">
+            {data.rows.length.toLocaleString()} row{data.rows.length === 1 ? "" : "s"} &middot; {durationMs.toLocaleString()} ms
           </span>
         )}
       </div>

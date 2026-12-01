@@ -1,12 +1,14 @@
 import { useMemo, useState, useEffect } from "react";
-import { Dumbbell, Sun, HeartPulse } from "lucide-react";
+import { Dumbbell, HeartPulse } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import {
   formatDurationShort,
   DateNavHeader,
   formatDateLabel,
+  localDayKey,
+  HR_ZONE_COLORS,
+  HEALTH_COLORS,
 } from "./health-helpers.js";
-import { useChartColors } from "./useChartColors.js";
 import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
@@ -33,16 +35,8 @@ const ZONE_LABELS = ["Z1", "Z2", "Z3", "Z4", "Z5"];
 const ZONE_DESC = ["Recovery", "Aerobic", "Tempo", "Threshold", "Max"];
 
 export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderProps) {
-  const chart = useChartColors();
-  // Zone ramp from the shared theme-aware chart colors: cool/neutral for the
-  // easy zones through warning/negative for threshold and max effort.
-  const zoneColors = [
-    chart.tick.fill,
-    chart.palette[4]!,
-    chart.positive,
-    chart.warning,
-    chart.negative,
-  ];
+  // Shared semantic zone ramp: neutral → info → success → warning → danger.
+  const zoneColors = HR_ZONE_COLORS;
   const age = Number(options.age ?? 30) || 30;
   const maxHROverride = Number(options.maxHR ?? 0) || 0;
   const maxHR = maxHROverride > 0 ? maxHROverride : 220 - age;
@@ -57,12 +51,12 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
       const isWS = kind === undefined || kind === "workout-sample";
       const isMetric = kind === undefined || kind === "metric";
       if (isWS && (r.series === undefined || r.series === "heartRateData")) {
-        const d = String(r.date ?? "").slice(0, 10);
+        const d = localDayKey(r.date);
         if (d) days.add(d);
         continue;
       }
       if (isMetric && (r.name === undefined || r.name === "heart_rate")) {
-        const d = String(r.date ?? "").slice(0, 10);
+        const d = localDayKey(r.date);
         if (d) days.add(d);
       }
     }
@@ -92,7 +86,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
     const wsSamples = data.rows.filter((r) => {
       if (r.kind !== undefined && r.kind !== "workout-sample") return false;
       if (r.series !== undefined && r.series !== "heartRateData") return false;
-      return String(r.date ?? "").slice(0, 10) === selectedDate;
+      return localDayKey(r.date) === selectedDate;
     });
 
     if (wsSamples.length > 0) {
@@ -109,7 +103,11 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
       }
       if (bestId) {
         const matching = wsSamples.filter((r) => String(r.workoutId ?? "") === bestId);
-        const z = classifyWithTime(matching, maxHR, 1);
+        // Health Auto Export often aggregates heartRateData to one Min/Avg/Max
+        // sample per minute, not per second — weighting each sample as 1s
+        // turned a 45-minute workout into "45s" of zone time. Use the actual
+        // sampling interval instead.
+        const z = classifyWithTime(matching, maxHR, medianGapSeconds(matching, 1));
         if (z.totalSeconds > 0) {
           return {
             ...z,
@@ -124,11 +122,11 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
     const hrMetric = data.rows.filter((r) => {
       if (r.kind !== undefined && r.kind !== "metric") return false;
       if (r.name !== undefined && r.name !== "heart_rate") return false;
-      return String(r.date ?? "").slice(0, 10) === selectedDate;
+      return localDayKey(r.date) === selectedDate;
     });
 
     if (hrMetric.length > 0) {
-      const gap = medianGapSeconds(hrMetric);
+      const gap = medianGapSeconds(hrMetric, 60);
       const z = classifyWithTime(hrMetric, maxHR, gap);
       if (z.totalSeconds > 0) {
         return {
@@ -157,15 +155,16 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
   const canPrev = safeIdx > 0;
   const canNext = safeIdx < availableDays.length - 1;
 
-  // Donut sizing
-  const size = Math.min(dimensions.width - 20, dimensions.height - 180, 180);
+  // Donut sizing — hidden entirely when the widget is too short for it.
+  const size = Math.min(dimensions.width - 20, dimensions.height - 190, 180);
+  const showDonut = size >= 72;
   const strokeWidth = Math.max(12, Math.round(size / 9));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
   let offset = 0;
   const segments = zones.seconds.map((sec, i) => {
-    const frac = sec / zones.totalSeconds;
+    const frac = zones.totalSeconds > 0 ? sec / zones.totalSeconds : 0;
     const length = frac * circumference;
     const seg = {
       color: zoneColors[i]!,
@@ -187,24 +186,27 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
           icon={
             zones.totalSeconds > 0 ? (
               isWorkout ? (
-                <Dumbbell size={20} className="text-accent-400 flex-shrink-0" />
+                <Dumbbell size={16} className="text-accent-400" />
               ) : (
-                <Sun size={20} className="text-amber-400 flex-shrink-0" />
+                <HeartPulse size={16} style={{ color: HEALTH_COLORS.heart }} />
               )
             ) : undefined
           }
           label={zones.totalSeconds > 0 ? zones.label : formatDateLabel(selectedDate)}
           sub={
             zones.totalSeconds > 0 ? (
-              <span
-                className={cn(
-                  "text-xs px-1.5 py-0.5 rounded-md font-semibold",
-                  isWorkout
-                    ? "bg-accent-900/40 text-accent-300"
-                    : "bg-amber-900/40 text-amber-300",
-                )}
-              >
-                {isWorkout ? "Workout" : "All-day"}
+              <span className="inline-flex items-center gap-1.5">
+                {isWorkout && <span>{formatDateLabel(selectedDate)}</span>}
+                <span
+                  className={cn(
+                    "text-xs px-1.5 py-0.5 rounded-md font-medium",
+                    isWorkout
+                      ? "bg-accent-500/15 text-accent-400"
+                      : "bg-surface-800 text-surface-300",
+                  )}
+                >
+                  {isWorkout ? "Workout" : "All-day"}
+                </span>
               </span>
             ) : undefined
           }
@@ -223,8 +225,9 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
           />
         </div>
       ) : (<>
+      {showDonut ? (
       <div className="relative shrink-0" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="-rotate-90">
+        <svg width={size} height={size} className="-rotate-90" aria-hidden>
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -243,7 +246,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
                   cy={size / 2}
                   r={radius}
                   fill="none"
-                  stroke={seg.color}
+                  style={{ stroke: seg.color }}
                   strokeWidth={strokeWidth}
                   strokeDasharray={`${seg.length} ${circumference}`}
                   strokeDashoffset={seg.offset}
@@ -252,7 +255,7 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
           )}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-4xl tabular-nums font-light text-surface-100 leading-none">
+          <span className="text-4xl tabular-nums font-light tracking-tight text-surface-50 leading-none">
             {zones.avg}
           </span>
           <span className="text-xs text-surface-300 mt-1 font-medium">
@@ -263,6 +266,15 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
           </span>
         </div>
       </div>
+      ) : (
+        <div className="flex items-baseline gap-2 flex-shrink-0">
+          <span className="text-3xl tabular-nums font-light tracking-tight text-surface-50 leading-none">
+            {zones.avg}
+          </span>
+          <span className="text-xs text-surface-300 font-medium">avg bpm</span>
+          <span className="text-xs text-surface-400 tabular-nums">· peak {zones.peak}</span>
+        </div>
+      )}
 
       {/* Zone legend: minutes per zone + % */}
       <div className="w-full flex flex-col gap-1 flex-shrink-0 px-1">
@@ -274,10 +286,12 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
             <div
               key={label}
               className="flex items-center gap-2 text-sm tabular-nums"
+              title={zoneRangeLabel(i, maxHR)}
             >
               <span
-                className="inline-block w-3 h-3 rounded-sm flex-shrink-0"
+                className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0"
                 style={{ backgroundColor: zoneColors[i] }}
+                aria-hidden
               />
               <span className="text-surface-200 w-7 font-medium">{label}</span>
               <span className="text-surface-400 flex-1 truncate text-xs">{ZONE_DESC[i]}</span>
@@ -306,12 +320,22 @@ export function AppleHealthHRZones({ data, options, dimensions }: WidgetRenderPr
   );
 }
 
+/** "Z3 · 133–152 bpm" hover hint for a zone row. */
+function zoneRangeLabel(zone: number, maxHR: number): string {
+  const lo = [0, 0.6, 0.7, 0.8, 0.9][zone]!;
+  const hi = [0.6, 0.7, 0.8, 0.9, Infinity][zone]!;
+  if (zone === 0) return `Z1 · below ${Math.round(maxHR * hi)} bpm`;
+  if (zone === 4) return `Z5 · ${Math.round(maxHR * lo)}+ bpm`;
+  return `Z${zone + 1} · ${Math.round(maxHR * lo)}–${Math.round(maxHR * hi) - 1} bpm`;
+}
+
 /** Median gap in seconds between consecutive timestamps in a set of rows.
- *  Used to estimate how much time each sample represents when samples are
- *  sparse (daily heart_rate rather than per-second workout data). Clamped
- *  to at least 60s to avoid zero-duration samples. */
+ *  Used to estimate how much time each sample represents (per-second vs
+ *  per-minute workout samples, or sparse daily heart_rate). Clamped to at
+ *  least `minGap` seconds to avoid zero-duration samples. */
 function medianGapSeconds(
   rows: { date?: string | number | boolean | null }[],
+  minGap: number,
 ): number {
   const times: number[] = [];
   for (const r of rows) {
@@ -319,15 +343,16 @@ function medianGapSeconds(
     if (!isNaN(t)) times.push(t);
   }
   times.sort((a, b) => a - b);
-  if (times.length < 2) return 300;
+  const fallback = Math.max(minGap, minGap >= 60 ? 300 : 5);
+  if (times.length < 2) return fallback;
   const gaps: number[] = [];
   for (let i = 1; i < times.length; i++) {
     const g = (times[i]! - times[i - 1]!) / 1000;
     if (g > 0 && g < 3600) gaps.push(g);
   }
-  if (gaps.length === 0) return 300;
+  if (gaps.length === 0) return fallback;
   gaps.sort((a, b) => a - b);
-  return Math.max(60, gaps[Math.floor(gaps.length / 2)]!);
+  return Math.max(minGap, gaps[Math.floor(gaps.length / 2)]!);
 }
 
 /** Classify a batch of HR rows into 5-zone seconds. Each sample is assumed
@@ -359,7 +384,10 @@ function classifyWithTime(
     else if (pct >= 0.6) zone = 1;
     seconds[zone]! += secondsPerSample;
     sum += bpm;
-    if (bpm > peak) peak = bpm;
+    // Aggregated samples carry a real max — use it for the peak readout
+    // instead of the bucket's average.
+    const top = typeof r.max === "number" && r.max > bpm ? r.max : bpm;
+    if (top > peak) peak = top;
     n += 1;
   }
   const totalSeconds = seconds.reduce((a, b) => a + b, 0);

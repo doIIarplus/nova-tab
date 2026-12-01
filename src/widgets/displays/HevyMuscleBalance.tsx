@@ -12,11 +12,14 @@ import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import {
   groupByWeek,
-  weekStartIso,
+  trailingWeekKeys,
+  shortWeekLabel,
+  formatWeekRange,
   canonicalMuscle,
   MUSCLE_GROUP_LABELS,
   type MuscleGroup,
 } from "./hevy-shared.js";
+import { SectionHeading } from "./health-helpers.js";
 import { useChartColors } from "./useChartColors.js";
 import { ChartTooltip } from "./ChartTooltip.js";
 import { EmptyState } from "./EmptyState.js";
@@ -43,12 +46,7 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
       return { rows: [] as Record<string, number | string>[], muscles: [] as MuscleGroup[] };
     }
     const buckets = groupByWeek(data.rows, "date", weekStartsOn);
-    const weekKeys: string[] = [];
-    const cursor = new Date();
-    for (let i = 0; i < weeks; i++) {
-      weekKeys.unshift(weekStartIso(cursor, weekStartsOn));
-      cursor.setDate(cursor.getDate() - 7);
-    }
+    const weekKeys = trailingWeekKeys(weeks, weekStartsOn);
     const muscleSet = new Set<MuscleGroup>();
     const rows = weekKeys.map((week) => {
       const bucket = buckets.get(week) ?? [];
@@ -74,11 +72,17 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
           }
         }
       }
-      const out: Record<string, number | string> = { week, label: shortWeek(week) };
+      const out: Record<string, number | string> = { week, label: shortWeekLabel(week) };
       for (const [m, v] of totals) out[m] = Math.round(v);
       return out;
     });
-    return { rows, muscles: [...muscleSet] };
+    // Stable order (canonical taxonomy) so a muscle keeps its color as
+    // weeks scroll in and out of the window.
+    const order = Object.keys(MUSCLE_GROUP_LABELS);
+    return {
+      rows,
+      muscles: [...muscleSet].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+    };
   }, [data, weeks, secondaryCredit, metric, weekStartsOn]);
 
   const empty = !data || rows.every((r) => Object.keys(r).length <= 2);
@@ -97,19 +101,24 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
 
   return (
     <div className="h-full flex flex-col gap-2 overflow-hidden">
-      <div className="flex items-baseline justify-between flex-shrink-0">
-        <span className="text-sm font-semibold text-surface-100">Muscle Balance</span>
-        <span className="text-xs text-surface-400">{metric}</span>
-      </div>
+      <SectionHeading meta={metric === "sets" ? "Working sets" : "Volume"}>Muscle balance</SectionHeading>
       <div className="flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
-            <CartesianGrid stroke={chart.grid} vertical={false} />
-            <XAxis dataKey="label" tick={chart.tick} stroke={chart.axisLine.stroke} />
+            <CartesianGrid stroke={chart.grid} strokeDasharray={chart.gridDash} vertical={false} />
+            <XAxis dataKey="label" tick={chart.tick} stroke={chart.axisLine.stroke} minTickGap={8} />
             <YAxis tick={chart.tick} stroke={chart.axisLine.stroke} />
             <Tooltip
               cursor={{ fill: chart.grid, fillOpacity: 0.35 }}
-              content={<ChartTooltip valueFormatter={(v) => Number(v).toLocaleString()} />}
+              content={
+                <ChartTooltip
+                  valueFormatter={(v) => Number(v).toLocaleString()}
+                  labelFormatter={(label) => {
+                    const row = rows.find((r) => r.label === label);
+                    return row ? formatWeekRange(String(row.week)) : String(label ?? "");
+                  }}
+                />
+              }
             />
             {muscles.map((m) => (
               <Bar key={m} dataKey={m} name={MUSCLE_GROUP_LABELS[m]} stackId="m" fill={colorFor(m)} />
@@ -120,16 +129,11 @@ export function HevyMuscleBalance({ data, options }: WidgetRenderProps) {
       <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-surface-300 flex-shrink-0">
         {muscles.map((m) => (
           <span key={m} className="inline-flex items-center gap-1 font-medium">
-            <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: colorFor(m) }} />
+            <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: colorFor(m) }} aria-hidden />
             {MUSCLE_GROUP_LABELS[m]}
           </span>
         ))}
       </div>
     </div>
   );
-}
-
-function shortWeek(weekStartIsoStr: string): string {
-  const d = new Date(weekStartIsoStr + "T00:00:00");
-  return d.toLocaleDateString([], { month: "numeric", day: "numeric" });
 }

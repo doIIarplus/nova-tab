@@ -121,6 +121,27 @@ function isoDay(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Split [startDay, endDay] into consecutive windows of at most `maxDays`.
+ *  Several endpoints cap the range per request (sleep 100 days; HRV,
+ *  breathing rate and VO2 max 30; weight logs 31), while the connector offers
+ *  up to 365 days of history. */
+function dayWindows(startDay: string, endDay: string, maxDays: number): [string, string][] {
+  const parse = (d: string) => {
+    const [y, m, day] = d.split("-").map(Number);
+    return new Date(y!, m! - 1, day!);
+  };
+  const end = parse(endDay);
+  const windows: [string, string][] = [];
+  let cursor = parse(startDay);
+  while (cursor <= end) {
+    const winEnd = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + maxDays - 1);
+    const clipped = winEnd > end ? end : winEnd;
+    windows.push([isoDay(cursor), isoDay(clipped)]);
+    cursor = new Date(clipped.getFullYear(), clipped.getMonth(), clipped.getDate() + 1);
+  }
+  return windows;
+}
+
 function minutesToHours(min: unknown): number | null {
   const n = Number(min);
   if (isNaN(n)) return null;
@@ -269,6 +290,22 @@ export class FitbitConnector extends BaseConnector {
     return result.json;
   }
 
+  /** GET a `/…/date/{start}/{end}.json` resource in windows of `maxDays`
+   *  (sequentially, to stay gentle on rate limits) and return each page. */
+  private async getRange<T>(
+    pathFor: (start: string, end: string) => string,
+    startDay: string,
+    endDay: string,
+    maxDays: number,
+    headers: Record<string, string>,
+  ): Promise<T[]> {
+    const pages: T[] = [];
+    for (const [s, e] of dayWindows(startDay, endDay, maxDays)) {
+      pages.push(await this.get<T>(pathFor(s, e), headers));
+    }
+    return pages;
+  }
+
   /** Daily activity: merge per-resource time series (steps/calories/distance/
    *  active+sedentary minutes/floors) into one row per day. */
   private async fetchDailyActivity(
@@ -350,7 +387,7 @@ export class FitbitConnector extends BaseConnector {
     endDay: string,
     headers: Record<string, string>,
   ): Promise<NormalizedRecord[]> {
-    const json = await this.get<{
+    const pages = await this.getRange<{
       sleep?: {
         dateOfSleep?: string;
         startTime?: string;
@@ -362,9 +399,9 @@ export class FitbitConnector extends BaseConnector {
         isMainSleep?: boolean;
         levels?: { summary?: Record<string, { minutes?: number }> };
       }[];
-    }>(`/sleep/date/${startDay}/${endDay}.json`, headers);
+    }>((s, e) => `/sleep/date/${s}/${e}.json`, startDay, endDay, 100, headers);
 
-    return (json.sleep ?? []).map((s) => {
+    return pages.flatMap((p) => p.sleep ?? []).map((s) => {
       const summary = s.levels?.summary ?? {};
       return {
         date: s.dateOfSleep ?? "",
@@ -444,19 +481,21 @@ export class FitbitConnector extends BaseConnector {
     endDay: string,
     headers: Record<string, string>,
   ): Promise<NormalizedRecord[]> {
-    const [hrvJson, brJson] = await Promise.all([
-      this.get<{
+    const [hrvPages, brPages] = await Promise.all([
+      this.getRange<{
         hrv?: { dateTime?: string; value?: { dailyRmssd?: number; deepRmssd?: number } }[];
-      }>(`/hrv/date/${startDay}/${endDay}.json`, headers),
-      this.get<{
+      }>((s, e) => `/hrv/date/${s}/${e}.json`, startDay, endDay, 30, headers),
+      this.getRange<{
         br?: { dateTime?: string; value?: { breathingRate?: number } }[];
-      }>(`/br/date/${startDay}/${endDay}.json`, headers).catch((e) => {
+      }>((s, e) => `/br/date/${s}/${e}.json`, startDay, endDay, 30, headers).catch((e) => {
         // Breathing rate needs its own scope + device support — degrade to
         // HRV-only rather than failing the whole dataset.
-        if (e instanceof FitbitApiError && e.code !== "AUTH_EXPIRED") return { br: [] };
+        if (e instanceof FitbitApiError && e.code !== "AUTH_EXPIRED") return [{ br: [] }];
         throw e;
       }),
     ]);
+    const hrvJson = { hrv: hrvPages.flatMap((p) => p.hrv ?? []) };
+    const brJson = { br: brPages.flatMap((p) => p.br ?? []) };
 
     const byDay = new Map<string, NormalizedRecord>();
     for (const h of hrvJson.hrv ?? []) {
@@ -488,11 +527,11 @@ export class FitbitConnector extends BaseConnector {
     endDay: string,
     headers: Record<string, string>,
   ): Promise<NormalizedRecord[]> {
-    const json = await this.get<{
+    const pages = await this.getRange<{
       weight?: { date?: string; weight?: number; bmi?: number; fat?: number }[];
-    }>(`/body/log/weight/date/${startDay}/${endDay}.json`, headers);
+    }>((s, e) => `/body/log/weight/date/${s}/${e}.json`, startDay, endDay, 31, headers);
 
-    return (json.weight ?? []).map((w) => ({
+    return pages.flatMap((p) => p.weight ?? []).map((w) => ({
       date: w.date ?? "",
       weightKg: w.weight ?? null,
       bmi: w.bmi ?? null,
@@ -539,11 +578,11 @@ export class FitbitConnector extends BaseConnector {
     endDay: string,
     headers: Record<string, string>,
   ): Promise<NormalizedRecord[]> {
-    const json = await this.get<{
+    const pages = await this.getRange<{
       cardioScore?: { dateTime?: string; value?: { vo2Max?: string } }[];
-    }>(`/cardioscore/date/${startDay}/${endDay}.json`, headers);
+    }>((s, e) => `/cardioscore/date/${s}/${e}.json`, startDay, endDay, 30, headers);
 
-    return (json.cardioScore ?? []).map((c) => {
+    return pages.flatMap((p) => p.cardioScore ?? []).map((c) => {
       // vo2Max arrives as "36-40" (range) or "42" (exact)
       const raw = c.value?.vo2Max ?? "";
       const [lowStr, highStr] = raw.split("-");

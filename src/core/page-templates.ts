@@ -1,9 +1,40 @@
 /**
- * Pre-built page templates for a 23-column grid layout.
- * Each template defines a set of widget configs with precise positioning.
+ * Pre-built page templates, authored on a 23-column grid.
+ * Each template defines a set of widget configs with precise positioning;
+ * `scaleTemplateWidgets` maps them onto the user's actual column count.
  */
 
 import type { WidgetConfig } from "@/core/types/widget.js";
+
+/** Column count the template layouts below were designed for. */
+export const TEMPLATE_COLUMNS = 23;
+
+/**
+ * Re-map template layouts from TEMPLATE_COLUMNS onto `cols` columns.
+ * Edges are scaled (not x and w independently) so widgets that touched in
+ * the template still touch — and never overlap — after rounding. Without
+ * this, a 23-col template on the default 12-col grid got its right-hand
+ * widgets clamped on top of each other.
+ */
+export function scaleTemplateWidgets(widgets: WidgetConfig[], cols: number): WidgetConfig[] {
+  if (cols === TEMPLATE_COLUMNS) return widgets;
+  const scale = (v: number) => Math.round((v * cols) / TEMPLATE_COLUMNS);
+  return widgets.map((w) => {
+    const { x, w: width } = w.layout;
+    const left = Math.min(scale(x), cols - 1);
+    const right = Math.min(Math.max(scale(x + width), left + 1), cols);
+    const newW = right - left;
+    return {
+      ...w,
+      layout: {
+        ...w.layout,
+        x: left,
+        w: newW,
+        minW: w.layout.minW !== undefined ? Math.min(w.layout.minW, newW) : undefined,
+      },
+    };
+  });
+}
 
 export interface PageTemplate {
   id: string;
@@ -72,7 +103,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       }),
       makeWidget(pageId, {
         displayTypeId: "quick-links",
-        title: "Quick Links",
+        title: "Quick links",
         layout: { x: 5, y: 10, w: 13, h: 5, minW: 2, minH: 2 },
         displayOptions: { links: [], columns: 6, showLabels: true, iconSize: "large" },
         style: { showHeader: false, backgroundColor: "transparent" },
@@ -102,7 +133,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       }),
       makeWidget(pageId, {
         displayTypeId: "quick-links",
-        title: "Quick Links",
+        title: "Quick links",
         layout: { x: 17, y: 0, w: 6, h: 4, minW: 2, minH: 2 },
         displayOptions: { links: [], columns: 3, showLabels: true, iconSize: "medium" },
       }),
@@ -159,13 +190,13 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       }),
       makeWidget(pageId, {
         displayTypeId: "credit-cards",
-        title: "Credit Cards",
+        title: "Credit cards",
         layout: { x: 8, y: 0, w: 8, h: 7, minW: 3, minH: 3 },
         displayOptions: { selectedAccounts: [] },
       }),
       makeWidget(pageId, {
         displayTypeId: "card-benefits",
-        title: "Card Benefits",
+        title: "Card benefits",
         hasInteractiveState: true,
         layout: { x: 16, y: 0, w: 7, h: 12, minW: 3, minH: 3 },
         displayOptions: {},
@@ -182,7 +213,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
   // ─── Data Dashboard ──────────────────────────────────
   {
     id: "data-dashboard",
-    name: "Data Dashboard",
+    name: "Data dashboard",
     description: "Number cards, charts, and data table",
     widgets: (pageId) => [
       makeWidget(pageId, {
@@ -213,13 +244,13 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
         displayTypeId: "line-chart",
         title: "Trend",
         layout: { x: 0, y: 3, w: 12, h: 6, minW: 3, minH: 2 },
-        displayOptions: { colors: ["#6366f1", "#22c55e", "#f59e0b", "#ef4444"] },
+        displayOptions: {},
       }),
       makeWidget(pageId, {
         displayTypeId: "bar-chart",
         title: "Comparison",
         layout: { x: 12, y: 3, w: 11, h: 6, minW: 3, minH: 2 },
-        displayOptions: { color: "#6366f1" },
+        displayOptions: {},
       }),
       makeWidget(pageId, {
         displayTypeId: "table",
@@ -256,7 +287,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
   // ─── Creative Studio ─────────────────────────────────
   {
     id: "creative",
-    name: "Creative Studio",
+    name: "Creative studio",
     description: "Large notes editor, AI chat, timer, and stopwatch",
     widgets: (pageId) => [
       makeWidget(pageId, {
@@ -315,7 +346,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       }),
       makeWidget(pageId, {
         displayTypeId: "air-quality",
-        title: "Air Quality",
+        title: "Air quality",
         layout: { x: 8, y: 0, w: 7, h: 5, minW: 2, minH: 2 },
         displayOptions: {},
       }),
@@ -334,7 +365,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       }),
       makeWidget(pageId, {
         displayTypeId: "quick-links",
-        title: "Quick Links",
+        title: "Quick links",
         layout: { x: 8, y: 5, w: 7, h: 3, minW: 2, minH: 2 },
         displayOptions: { links: [], columns: 4, showLabels: true, iconSize: "medium" },
       }),

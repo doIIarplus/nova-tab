@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Dumbbell } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
-import { groupByWorkout, groupByWeek, weekStartIso } from "./hevy-shared.js";
+import { groupByWorkout, weekStartIso, parseLocalDate, formatWeekRange } from "./hevy-shared.js";
 import { EmptyState } from "./EmptyState.js";
 
 /**
@@ -31,7 +31,9 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
     // Map: title → Map<weekKey, count>
     const byTitle = new Map<string, Map<string, number>>();
     for (const w of workouts) {
-      const wk = weekStartIso(new Date(w.date), weekStartsOn);
+      const d = parseLocalDate(w.date);
+      if (!d) continue;
+      const wk = weekStartIso(d, weekStartsOn);
       if (!weekKeys.includes(wk)) continue;
       let titleMap = byTitle.get(w.title);
       if (!titleMap) {
@@ -44,9 +46,12 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
       .map(([title, weekMap]) => ({
         title,
         thisWeek: weekMap.get(todayWeek) ?? 0,
-        trend: weekKeys.map((k) => weekMap.get(k) ?? 0).reverse(),
+        trend: weekKeys.map((k) => ({ week: k, count: weekMap.get(k) ?? 0 })).reverse(),
       }))
-      .sort((a, b) => b.trend.reduce((s, n) => s + n, 0) - a.trend.reduce((s, n) => s + n, 0));
+      .sort(
+        (a, b) =>
+          b.trend.reduce((s, n) => s + n.count, 0) - a.trend.reduce((s, n) => s + n.count, 0),
+      );
   }, [data, weeksToTrend, weekStartsOn]);
 
   if (!data || splits.length === 0) {
@@ -54,18 +59,18 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
       <EmptyState
         icon={Dumbbell}
         title="No splits"
-        hint="Bind the Hevy connector in widget settings"
+        hint="Bind the Hevy connector (sets mode) in widget settings"
       />
     );
   }
 
-  const maxCount = Math.max(...splits.flatMap((s) => s.trend), 1);
+  const maxCount = Math.max(...splits.flatMap((s) => s.trend.map((t) => t.count)), 1);
 
   return (
     <div className="h-full flex flex-col gap-2 overflow-hidden">
       <div className="flex items-center justify-between flex-shrink-0 text-xs text-surface-400 font-medium">
         <span>Split</span>
-        <span>This week · last {weeksToTrend}w</span>
+        <span className="tabular-nums">This week · last {weeksToTrend}w</span>
       </div>
       <div className="flex-1 min-h-0 overflow-auto pr-1 space-y-2">
         {splits.map((s) => (
@@ -83,6 +88,7 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
                       "inline-block w-2 h-2 rounded-full",
                       i < s.thisWeek ? "bg-accent-500" : "bg-surface-700",
                     )}
+                    aria-hidden
                   />
                 ))}
                 <span className="text-xs text-surface-400 tabular-nums ml-2 font-medium">
@@ -91,18 +97,21 @@ export function HevySplitFrequency({ data, options }: WidgetRenderProps) {
               </div>
             </div>
             {/* Mini sparkline of last N weeks */}
-            <div className="flex items-end gap-0.5 h-8 flex-shrink-0">
-              {s.trend.map((c, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "w-1.5 rounded-sm",
-                    i === s.trend.length - 1 ? "bg-accent-500" : "bg-surface-600",
-                  )}
-                  style={{ height: `${(c / maxCount) * 100}%`, minHeight: 2 }}
-                  title={`${c} session${c === 1 ? "" : "s"}`}
-                />
-              ))}
+            <div className="flex items-end gap-1 h-8 flex-shrink-0">
+              {s.trend.map((t, i) => {
+                const isCurrent = i === s.trend.length - 1;
+                return (
+                  <div
+                    key={t.week}
+                    className={cn(
+                      "w-2 rounded-full",
+                      isCurrent ? "bg-accent-500" : "bg-surface-600",
+                    )}
+                    style={{ height: `${(t.count / maxCount) * 100}%`, minHeight: 3 }}
+                    title={`${isCurrent ? "This week" : formatWeekRange(t.week)}: ${t.count} session${t.count === 1 ? "" : "s"}`}
+                  />
+                );
+              })}
             </div>
           </div>
         ))}

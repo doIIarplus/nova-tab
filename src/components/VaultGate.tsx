@@ -2,6 +2,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { Lock, Fingerprint, Loader2, AlertTriangle } from "lucide-react";
 import { isVaultConfigured, isVaultUnlocked, unlockVault } from "@/core/crypto/vault.js";
 import { useThemeStore } from "@/stores/theme-store.js";
+import { buttonClass } from "@/components/ui/button-styles.js";
 
 interface VaultGateProps {
   children: ReactNode;
@@ -14,7 +15,10 @@ interface VaultGateProps {
  * If vault is unlocked, renders children.
  */
 export function VaultGate({ children }: VaultGateProps) {
-  const [status, setStatus] = useState<"checking" | "locked" | "unlocked" | "no-vault">("no-vault");
+  // Start in "checking" so a locked dashboard never flashes on screen (and
+  // its widgets never mount) before the vault check resolves. The check is a
+  // single storage read, so the blank frame is imperceptible.
+  const [status, setStatus] = useState<"checking" | "locked" | "unlocked" | "no-vault">("checking");
   const [error, setError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const vaultTimeout = useThemeStore((s) => s.vaultTimeout);
@@ -47,16 +51,24 @@ export function VaultGate({ children }: VaultGateProps) {
       if (success) {
         setStatus("unlocked");
       } else {
-        setError("Authentication cancelled");
+        setError("Passkey prompt was cancelled — try again when you're ready");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unlock failed");
+      setError(e instanceof Error ? e.message : "Couldn't unlock — try your passkey again");
     } finally {
       setUnlocking(false);
     }
   }
 
-  if (status === "no-vault" || status === "unlocked" || status === "checking") {
+  if (status === "checking") {
+    return (
+      <div className="min-h-screen bg-surface-950">
+        <div className="fixed inset-0 bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950" />
+      </div>
+    );
+  }
+
+  if (status === "no-vault" || status === "unlocked") {
     return <>{children}</>;
   }
 
@@ -64,42 +76,43 @@ export function VaultGate({ children }: VaultGateProps) {
   return (
     <div className="min-h-screen bg-surface-950 flex items-center justify-center">
       <div className="fixed inset-0 bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950" />
-      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.25_0.05_260/0.3),transparent_70%)]" />
+      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,color-mix(in_oklch,var(--color-accent-500)_12%,transparent),transparent_70%)]" />
 
-      <div className="relative z-10 flex flex-col items-center gap-6 max-w-sm text-center px-6">
-        <div className="w-16 h-16 rounded-2xl bg-surface-800/60 border border-surface-700/50 flex items-center justify-center">
-          <Lock size={28} className="text-accent-400" />
+      <div className="relative z-10 flex flex-col items-center gap-6 max-w-sm text-center px-6" style={{ fontSize: "16px" }}>
+        <div className="w-12 h-12 rounded-xl bg-surface-800/60 ring-1 ring-surface-700/50 flex items-center justify-center">
+          <Lock size={20} className="text-accent-400" aria-hidden />
         </div>
 
         <div>
-          <h1 className="text-xl font-semibold text-surface-100">Nova Tab is locked</h1>
-          <p className="text-sm text-surface-400 mt-1">
-            Authenticate with your passkey to unlock your dashboard
+          <h1 className="text-xl font-semibold text-surface-50">Nova Tab is locked</h1>
+          <p className="text-sm text-surface-400 mt-2">
+            Use your passkey to unlock your dashboard.
           </p>
         </div>
 
         <button
           onClick={handleUnlock}
           disabled={unlocking}
-          className="flex items-center gap-2 px-6 py-3 bg-accent-600 hover:bg-accent-500 disabled:opacity-50 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
+          autoFocus
+          className={buttonClass("primary", "lg", "min-w-[220px]")}
         >
           {unlocking ? (
-            <Loader2 size={20} className="animate-spin" />
+            <Loader2 size={20} className="animate-spin" aria-hidden />
           ) : (
-            <Fingerprint size={20} />
+            <Fingerprint size={20} aria-hidden />
           )}
-          {unlocking ? "Waiting for passkey..." : "Unlock with passkey"}
+          {unlocking ? "Waiting for passkey…" : "Unlock with passkey"}
         </button>
 
         {error && (
-          <div className="flex items-center gap-2 text-amber-400 text-xs">
-            <AlertTriangle size={14} />
+          <div role="alert" className="flex items-center gap-2 text-warning-default text-sm">
+            <AlertTriangle size={16} aria-hidden />
             <span>{error}</span>
           </div>
         )}
 
-        <p className="text-xs text-surface-600">
-          Credentials are encrypted and require authentication each browser session
+        <p className="text-xs text-surface-500">
+          Credentials are encrypted and need a passkey once per browser session.
         </p>
       </div>
     </div>

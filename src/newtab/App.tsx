@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback, useSyncExternalStore } from "react";
 import { Search, Settings, Menu, X, ClipboardPaste, BookOpen, Upload, RefreshCw } from "lucide-react";
 import { VaultGate } from "@/components/VaultGate.js";
 import { GridContainer } from "@/grid/GridContainer.js";
@@ -9,7 +9,10 @@ import { ThemeToggle } from "@/components/ThemeToggle.js";
 import { PageTabs } from "@/components/PageTabs.js";
 import { AuthWarningBar } from "@/components/AuthWarningBar.js";
 import { ToastContainer } from "@/components/ui/ToastContainer.js";
+import { isAnyDialogOpen } from "@/components/ui/DialogOverlay.js";
+import { menuItemClass } from "@/components/ui/button-styles.js";
 import { useToastStore } from "@/stores/toast-store.js";
+import { hasStoredValue } from "@/stores/persist-storage.js";
 import { QueryWorkbench } from "@/components/query-workbench/QueryWorkbench.js";
 import { GlobalSettings } from "@/components/GlobalSettings.js";
 import { WidgetDocsModal } from "@/components/WidgetDocsModal.js";
@@ -39,6 +42,54 @@ function useStoresHydrated() {
       useThemeStore.persist.hasHydrated(),
   );
 }
+
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+/** Live OS dark-mode preference. Subscribing (instead of reading matchMedia
+ *  once during render) means "System" mode re-derives the theme preset's
+ *  inline CSS variables when the OS flips — not just the data-theme attr. */
+function useSystemPrefersDark() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(DARK_QUERY);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(DARK_QUERY).matches,
+  );
+}
+
+/** Set once the starter widgets have been offered, so deliberately clearing
+ *  the dashboard later doesn't resurrect them on the next tab open. */
+const SEEDED_KEY = "nova-tab-seeded";
+const ONBOARDING_KEY = "nova-tab-onboarding-seen";
+
+function readFlag(key: string, fallback: boolean): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+function writeFlag(key: string) {
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // storage unavailable — non-fatal
+  }
+}
+
+/** Global shortcuts stand down while the user is typing somewhere. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+const PASTE_SHORTCUT =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V";
 
 const defaultWidgets: WidgetConfig[] = [
   {
@@ -72,7 +123,7 @@ const defaultWidgets: WidgetConfig[] = [
   {
     instanceId: "quicklinks-default",
     pageId: "home",
-    title: "Quick Links",
+    title: "Quick links",
     displayTypeId: "quick-links",
     layout: { x: 3, y: 3, w: 6, h: 2, minW: 2, minH: 2 },
     dataSources: [],
@@ -112,25 +163,20 @@ export default function App() {
   }, [textScale]);
 
   const themeMode = useThemeStore((s) => s.mode);
-  useEffect(() => {
-    const resolved =
-      themeMode === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-        : themeMode;
-    document.documentElement.setAttribute("data-theme", resolved);
-    return () => document.documentElement.removeAttribute("data-theme");
-  }, [themeMode]);
+  const systemPrefersDark = useSystemPrefersDark();
+  const resolvedMode: "dark" | "light" =
+    themeMode === "system" ? (systemPrefersDark ? "dark" : "light") : themeMode;
 
-  // Listen for system theme changes when mode is "system"
   useEffect(() => {
-    if (themeMode !== "system") return;
-    const mql = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = (e: MediaQueryListEvent) => {
-      document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
+    const root = document.documentElement;
+    root.setAttribute("data-theme", resolvedMode);
+    // Native controls (scrollbars, date pickers, selects) follow the theme too.
+    root.style.colorScheme = resolvedMode;
+    return () => {
+      root.removeAttribute("data-theme");
+      root.style.colorScheme = "";
     };
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, [themeMode]);
+  }, [resolvedMode]);
 
   // Apply app theme color overrides and font
   const themeId = useThemeStore((s) => s.themeId);
@@ -138,14 +184,10 @@ export default function App() {
   const bgImage = useThemeStore((s) => s.bgImage);
   const bgImageOpacity = useThemeStore((s) => s.bgImageOpacity);
 
-  const resolvedMode = themeMode === "system"
-    ? (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-    : themeMode;
-
   const themeVars = useMemo(() => {
     const preset = getAppThemeById(themeId);
     if (!preset) return {};
-    return appThemeToVars(preset, resolvedMode as "dark" | "light");
+    return appThemeToVars(preset, resolvedMode);
   }, [themeId, resolvedMode]);
 
   useEffect(() => {
@@ -170,11 +212,18 @@ export default function App() {
     };
   }, [themeVars, fontFamily, themeId]);
 
-  // Seed default widgets only after hydration confirms the store is truly empty
+  // Seed starter widgets on a true first run only. Once seeded (or once any
+  // widgets exist) the flag sticks, so an intentionally empty dashboard stays
+  // empty instead of being re-populated on every new tab.
   useEffect(() => {
-    if (hydrated && widgets.length === 0) {
-      defaultWidgets.forEach(addWidget);
+    if (!hydrated) return;
+    if (readFlag(SEEDED_KEY, true)) return;
+    // A persisted (even empty) widget list means this isn't a fresh install.
+    if (widgets.length === 0 && !hasStoredValue("nova-tab-widgets")) {
+      defaultWidgets.forEach((w) => addWidget(w));
     }
+    writeFlag(SEEDED_KEY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
   // Retry any errored connectors on tab open. Alarm-based fetches don't fire
@@ -184,11 +233,25 @@ export default function App() {
   useEffect(() => {
     if (!hydrated) return;
     if (typeof chrome === "undefined" || !chrome.runtime) return;
-    chrome.runtime.sendMessage({ type: "RETRY_ERRORED" });
+    chrome.runtime.sendMessage({ type: "RETRY_ERRORED" }, () => {
+      // Read lastError so a sleeping service worker doesn't log noise.
+      void chrome.runtime.lastError;
+    });
   }, [hydrated]);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    setMenuOpen(false);
+    setPickerOpen(false);
+    if (restoreFocus) menuButtonRef.current?.focus();
+  }, []);
+
   // AuthWarningBar's "Fix" button opens the connector panel, which lives
   // inside the hamburger menu — so the request has to route through App.
   const [connectorOpenRequest, setConnectorOpenRequest] = useState<{
@@ -204,24 +267,23 @@ export default function App() {
     window.addEventListener("nova:open-connector-manager", handler);
     return () => window.removeEventListener("nova:open-connector-manager", handler);
   }, []);
+  // The empty-page "Add widget" button (GridContainer) opens the picker.
+  useEffect(() => {
+    const handler = () => {
+      setMenuOpen(true);
+      setPickerOpen(true);
+    };
+    window.addEventListener("nova:open-widget-picker", handler);
+    return () => window.removeEventListener("nova:open-widget-picker", handler);
+  }, []);
+
   // First-run hint pointing at the (otherwise invisible) hamburger menu.
-  const [onboardingSeen, setOnboardingSeen] = useState(() => {
-    try {
-      return localStorage.getItem("nova-tab-onboarding-seen") === "1";
-    } catch {
-      return true;
-    }
-  });
+  const [onboardingSeen, setOnboardingSeen] = useState(() => readFlag(ONBOARDING_KEY, true));
   const dismissOnboarding = () => {
     setOnboardingSeen(true);
-    try {
-      localStorage.setItem("nova-tab-onboarding-seen", "1");
-    } catch {
-      // storage unavailable — hint just reappears next open
-    }
+    writeFlag(ONBOARDING_KEY);
   };
   const addToast = useToastStore((s) => s.addToast);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const handleRefreshAll = () => {
     if (refreshingAll) return;
@@ -230,46 +292,72 @@ export default function App() {
     chrome.runtime.sendMessage(
       { type: "REFRESH_ALL" },
       (response: { ok: boolean; count?: number } | undefined) => {
+        const failed = !!chrome.runtime.lastError || !response?.ok;
         setRefreshingAll(false);
-        setMenuOpen(false);
-        if (response?.ok) {
-          addToast(
-            `Refreshed ${response.count ?? 0} connector${response.count === 1 ? "" : "s"}`,
-            "success",
-          );
-        } else {
-          addToast("Refresh failed", "error");
+        closeMenu();
+        if (failed) {
+          addToast("Couldn't refresh your data — reload the tab and try again", "error");
+          return;
         }
+        const count = response?.count ?? 0;
+        addToast(
+          count === 0
+            ? "No connectors to refresh yet"
+            : `Refreshed ${count} connector${count === 1 ? "" : "s"}`,
+          "success",
+        );
       },
     );
   };
 
-  // Ctrl+V to paste copied widget
+  const handlePaste = useCallback(() => {
+    pasteWidget(currentPageId);
+    addToast("Widget pasted", "success");
+  }, [pasteWidget, currentPageId, addToast]);
+
+  // Ctrl/Cmd+V pastes a copied widget onto the current page — but never while
+  // typing, and never into the page hidden behind an open dialog.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "v") {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
-        if (!useWidgetStore.getState().clipboard) return;
-        e.preventDefault();
-        pasteWidget(currentPageId);
-      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "v") return;
+      if (isTypingTarget(e.target) || isAnyDialogOpen()) return;
+      if (!useWidgetStore.getState().clipboard) return;
+      e.preventDefault();
+      handlePaste();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [pasteWidget, currentPageId]);
+  }, [handlePaste]);
 
-  // Close menu on outside click
+  // Close menu on outside click or Escape
   useEffect(() => {
     if (!menuOpen) return;
-    const handler = (e: MouseEvent) => {
+    const onPointer = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+        closeMenu();
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [menuOpen]);
+    const onKey = (e: KeyboardEvent) => {
+      // Nested popovers (widget picker, grid settings) close themselves on
+      // Escape first and mark the event handled.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      closeMenu(true);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen, closeMenu]);
+
+  // Move focus into the menu when it opens. Keyboard users land on the first
+  // item; mouse users see no ring thanks to :focus-visible.
+  useEffect(() => {
+    if (!menuOpen || pickerOpen) return;
+    menuPanelRef.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus();
+  }, [menuOpen, pickerOpen]);
 
   if (!hydrated) {
     return (
@@ -287,7 +375,8 @@ export default function App() {
       {bgImage && (
         <div
           className="fixed inset-0 bg-cover bg-center bg-no-repeat"
-          style={{ backgroundImage: `url(${bgImage})`, opacity: bgImageOpacity }}
+          // JSON-quote the URL so parentheses/quotes in it can't break the CSS.
+          style={{ backgroundImage: `url(${JSON.stringify(bgImage)})`, opacity: bgImageOpacity }}
         />
       )}
       {/* Ambient top glow — the dark-blue variant washed out light mode */}
@@ -300,10 +389,10 @@ export default function App() {
       />
 
       {/* Grid */}
-      <div className="relative z-10 min-h-screen p-2 pb-20">
+      <main className="relative z-10 min-h-screen p-2 pb-20">
         <AuthWarningBar />
         <GridContainer />
-      </div>
+      </main>
 
       {/* Page tabs — bottom center */}
       <PageTabs />
@@ -311,7 +400,11 @@ export default function App() {
 
       {/* First-run onboarding hint anchored to the hamburger menu */}
       {!onboardingSeen && !menuOpen && (
-        <div className="fixed bottom-20 right-6 z-50 max-w-[260px] rounded-xl bg-surface-900/95 backdrop-blur-md border border-surface-700/50 shadow-2xl p-3">
+        <div
+          role="note"
+          className="fixed bottom-20 right-6 z-50 max-w-[260px] rounded-lg bg-surface-850/95 backdrop-blur-md ring-1 ring-surface-700/50 shadow-md shadow-black/30 p-3"
+          style={{ fontSize: "16px" }}
+        >
           <p className="text-sm text-surface-100 font-medium">Welcome to Nova Tab</p>
           <p className="text-sm text-surface-300 mt-1">
             Open the menu below to add widgets, connect your data, and change the
@@ -319,7 +412,7 @@ export default function App() {
           </p>
           <button
             onClick={dismissOnboarding}
-            className="mt-2 px-2.5 py-1 rounded-lg text-sm font-medium text-accent-400 hover:bg-surface-800/60 transition-colors cursor-pointer"
+            className="mt-2 px-2.5 py-1 rounded-lg text-sm font-medium text-accent-400 hover:bg-surface-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
           >
             Got it
           </button>
@@ -329,65 +422,70 @@ export default function App() {
       {/* Hamburger menu — bottom right */}
       <div ref={menuRef} style={{ fontSize: "16px" }} className="fixed bottom-6 right-6 z-50">
         {menuOpen && (
-          <div className="absolute bottom-full right-0 mb-2 bg-surface-900/95 backdrop-blur-md border border-surface-700/50 rounded-2xl shadow-2xl p-2 min-w-[200px] flex flex-col gap-0.5">
-            <WidgetPicker onAdd={() => setMenuOpen(false)} />
+          <div
+            id="nova-main-menu"
+            ref={menuPanelRef}
+            role="group"
+            aria-label="Main menu"
+            className="absolute bottom-full right-0 mb-2 bg-surface-850/95 backdrop-blur-md ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60 p-2 min-w-[220px] flex flex-col gap-0.5"
+          >
+            <WidgetPicker
+              open={pickerOpen}
+              onOpenChange={setPickerOpen}
+              onAdd={() => closeMenu()}
+            />
             {clipboard && (
               <button
-                onClick={() => { pasteWidget(currentPageId); setMenuOpen(false); }}
-                aria-label="Paste widget"
-                className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+                onClick={() => { handlePaste(); closeMenu(); }}
+                className={menuItemClass}
               >
                 <ClipboardPaste size={16} />
-                <span>Paste Widget</span>
+                <span className="flex-1">Paste widget</span>
+                <kbd className="text-xs text-surface-500 font-sans">{PASTE_SHORTCUT}</kbd>
               </button>
             )}
-            <div className="h-px bg-surface-700/50 my-0.5" />
+            <div className="h-px bg-surface-700/50 my-0.5" role="separator" />
             <ConnectorManager
-              onOpenTables={() => { setShowTables(true); setMenuOpen(false); }}
+              onOpenTables={() => { setShowTables(true); closeMenu(); }}
               openRequest={connectorOpenRequest}
               onOpenRequestHandled={() => setConnectorOpenRequest(null)}
             />
             <button
               onClick={handleRefreshAll}
               disabled={refreshingAll}
-              aria-label="Refresh all data"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-50 transition-colors cursor-pointer w-full text-left"
+              className={menuItemClass}
             >
               <RefreshCw size={16} className={refreshingAll ? "animate-spin" : ""} />
-              <span>{refreshingAll ? "Refreshing…" : "Refresh All"}</span>
+              <span>{refreshingAll ? "Refreshing…" : "Refresh all data"}</span>
             </button>
-            <div className="h-px bg-surface-700/50 my-0.5" />
+            <div className="h-px bg-surface-700/50 my-0.5" role="separator" />
             <button
-              onClick={() => { setShowWorkbench(true); setMenuOpen(false); }}
-              aria-label="Query workbench"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+              onClick={() => { setShowWorkbench(true); closeMenu(); }}
+              className={menuItemClass}
             >
               <Search size={16} />
-              <span>Query</span>
+              <span>Query workbench</span>
             </button>
-            <div className="h-px bg-surface-700/50 my-0.5" />
+            <div className="h-px bg-surface-700/50 my-0.5" role="separator" />
             <GridConfigPanel />
             <ThemeToggle />
             <button
-              onClick={() => { setShowImportPage(true); setMenuOpen(false); }}
-              aria-label="Import page"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+              onClick={() => { setShowImportPage(true); closeMenu(); }}
+              className={menuItemClass}
             >
               <Upload size={16} />
-              <span>Import Page</span>
+              <span>Import page</span>
             </button>
             <button
-              onClick={() => { setShowDocs(true); setMenuOpen(false); }}
-              aria-label="Widget documentation"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+              onClick={() => { setShowDocs(true); closeMenu(); }}
+              className={menuItemClass}
             >
               <BookOpen size={16} />
-              <span>Docs</span>
+              <span>Widget docs</span>
             </button>
             <button
-              onClick={() => { setShowSettings(true); setMenuOpen(false); }}
-              aria-label="Global settings"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors cursor-pointer w-full text-left"
+              onClick={() => { setShowSettings(true); closeMenu(); }}
+              className={menuItemClass}
             >
               <Settings size={16} />
               <span>Settings</span>
@@ -395,12 +493,17 @@ export default function App() {
           </div>
         )}
         <button
+          ref={menuButtonRef}
           onClick={() => {
-            setMenuOpen(!menuOpen);
+            if (menuOpen) closeMenu();
+            else setMenuOpen(true);
             if (!onboardingSeen) dismissOnboarding();
           }}
-          aria-label="Menu"
-          className="w-10 h-10 rounded-full bg-surface-900/80 backdrop-blur-md border border-surface-700/50 shadow-lg flex items-center justify-center text-surface-400 hover:text-surface-100 transition-colors cursor-pointer"
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-haspopup="true"
+          aria-expanded={menuOpen}
+          aria-controls={menuOpen ? "nova-main-menu" : undefined}
+          className="w-10 h-10 rounded-full bg-surface-900/80 backdrop-blur-md ring-1 ring-surface-700/50 shadow-lg flex items-center justify-center text-surface-400 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
         >
           {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>

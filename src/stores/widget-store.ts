@@ -1,14 +1,41 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { localStorage_ } from "@/core/storage/chrome-storage.js";
+import { persistLocalStorage } from "./persist-storage.js";
+import { useLayoutStore } from "./layout-store.js";
+import { findFreeSlot } from "@/grid/placement.js";
 import type { WidgetConfig, WidgetLayout } from "@/core/types/widget.js";
 
 /** Storage key prefixes that hold per-widget instance data */
 const WIDGET_DATA_PREFIXES = ["widget-notes:", "widget-benefits:", "widget-chat:"];
 
-/** Copy all per-instance sidecar data from one widget to another.
- *  Data stays encrypted — we copy the ciphertext as-is. */
-async function cloneWidgetData(oldId: string, newId: string): Promise<void> {
+/** Copy all per-instance sidecar data (notes, chat history, benefits) from one
+ *  widget to another. Encrypted values are re-encrypted so each copy has its
+ *  own ciphertext. Never throws — a failed copy just leaves the clone empty. */
+export async function cloneWidgetData(oldId: string, newId: string): Promise<void> {
+  try {
+    await cloneWidgetDataUnsafe(oldId, newId);
+  } catch (err) {
+    console.warn("[Nova Tab] Couldn't copy widget data:", err);
+  }
+}
+
+/** Move `widget` to the first free grid slot on its page (or beside
+ *  `preferred` when that spot is open), so it never lands on top of an
+ *  existing widget under free placement. */
+function placeWidget(
+  widget: WidgetConfig,
+  existing: WidgetConfig[],
+  preferred?: { x: number; y: number },
+): WidgetConfig {
+  const cols = useLayoutStore.getState().gridConfig.columns;
+  const occupied = existing
+    .filter((w) => w.pageId === widget.pageId && w.instanceId !== widget.instanceId)
+    .map((w) => w.layout);
+  const slot = findFreeSlot(occupied, widget.layout.w, widget.layout.h, cols, preferred);
+  return { ...widget, layout: { ...widget.layout, ...slot } };
+}
+
+async function cloneWidgetDataUnsafe(oldId: string, newId: string): Promise<void> {
   const storage =
     typeof chrome !== "undefined" && chrome.storage
       ? chrome.storage.local
@@ -42,11 +69,47 @@ async function cloneWidgetData(oldId: string, newId: string): Promise<void> {
   }
 }
 
+/** Delete per-instance sidecar data (notes, chat history, benefits) for
+ *  widgets that no longer exist. Never throws. */
+async function deleteWidgetData(instanceIds: string[]): Promise<void> {
+  if (instanceIds.length === 0) return;
+  const keys = instanceIds.flatMap((id) => WIDGET_DATA_PREFIXES.map((p) => p + id));
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage?.local) {
+      await chrome.storage.local.remove(keys);
+    } else {
+      keys.forEach((k) => localStorage.removeItem(k));
+    }
+  } catch (err) {
+    console.warn("[Nova Tab] Couldn't clean up removed widget data:", err);
+  }
+}
+
+/** Clean up data for removed widgets — except one still held on the
+ *  clipboard, whose data a later paste will copy (copy → delete → paste is a
+ *  "move"). That one is released when the clipboard moves on.
+ *
+ *  Deletion waits a moment: an unmounting Notes widget flushes its pending
+ *  (debounced, possibly encrypted) save on the way out, and deleting first
+ *  would let that late write recreate the orphan. Ids are re-checked before
+ *  deleting in case the widget came back (e.g. another tab re-synced it). */
+function releaseWidgetData(removedIds: string[], clipboard: WidgetConfig | null) {
+  const ids = removedIds.filter((id) => id !== clipboard?.instanceId);
+  if (ids.length === 0) return;
+  setTimeout(() => {
+    const { widgets, clipboard: current } = useWidgetStore.getState();
+    const live = new Set(widgets.map((w) => w.instanceId));
+    void deleteWidgetData(ids.filter((id) => !live.has(id) && id !== current?.instanceId));
+  }, 3000);
+}
+
 interface WidgetStore {
   widgets: WidgetConfig[];
   /** Clipboard for copy-paste (not persisted) */
   clipboard: WidgetConfig | null;
-  addWidget: (widget: WidgetConfig) => void;
+  /** `autoPlace` moves the widget to the first free slot on its page
+   *  (use for user-initiated adds; imports/templates keep their layout). */
+  addWidget: (widget: WidgetConfig, opts?: { autoPlace?: boolean }) => void;
   removeWidget: (instanceId: string) => void;
   removeWidgetsByPage: (pageId: string) => void;
   updateWidget: (instanceId: string, updates: Partial<WidgetConfig>) => void;
@@ -62,16 +125,25 @@ export const useWidgetStore = create<WidgetStore>()(
     (set, get) => ({
       widgets: [],
       clipboard: null,
-      addWidget: (widget) =>
-        set((s) => ({ widgets: [...s.widgets, widget] })),
-      removeWidget: (instanceId) =>
+      addWidget: (widget, opts) =>
+        set((s) => ({
+          widgets: [...s.widgets, opts?.autoPlace ? placeWidget(widget, s.widgets) : widget],
+        })),
+      removeWidget: (instanceId) => {
         set((s) => ({
           widgets: s.widgets.filter((w) => w.instanceId !== instanceId),
-        })),
-      removeWidgetsByPage: (pageId) =>
+        }));
+        releaseWidgetData([instanceId], get().clipboard);
+      },
+      removeWidgetsByPage: (pageId) => {
+        const removed = get()
+          .widgets.filter((w) => w.pageId === pageId)
+          .map((w) => w.instanceId);
         set((s) => ({
           widgets: s.widgets.filter((w) => w.pageId !== pageId),
-        })),
+        }));
+        releaseWidgetData(removed, get().clipboard);
+      },
       updateWidget: (instanceId, updates) =>
         set((s) => ({
           widgets: s.widgets.map((w) =>
@@ -87,41 +159,57 @@ export const useWidgetStore = create<WidgetStore>()(
           ),
         })),
       updateAllLayouts: (layouts) =>
-        set((s) => ({
-          widgets: s.widgets.map((w) => {
-            const updated = layouts.find((l) => l.i === w.instanceId);
-            if (!updated) return w;
-            return {
-              ...w,
-              layout: {
-                ...w.layout,
-                x: updated.x,
-                y: updated.y,
-                w: updated.w,
-                h: updated.h,
-              },
-            };
-          }),
-        })),
+        set((s) => {
+          const byId = new Map(layouts.map((l) => [l.i, l]));
+          let changed = false;
+          const widgets = s.widgets.map((w) => {
+            const u = byId.get(w.instanceId);
+            if (
+              !u ||
+              (u.x === w.layout.x && u.y === w.layout.y && u.w === w.layout.w && u.h === w.layout.h)
+            ) {
+              return w;
+            }
+            changed = true;
+            return { ...w, layout: { ...w.layout, x: u.x, y: u.y, w: u.w, h: u.h } };
+          });
+          // RGL re-emits unchanged layouts on mount/resize — keep identity so
+          // nothing re-renders or re-persists.
+          return changed ? { widgets } : s;
+        }),
       copyWidget: (instanceId) => {
-        const widget = get().widgets.find((w) => w.instanceId === instanceId);
-        if (widget) set({ clipboard: structuredClone(widget) });
+        const { widgets, clipboard: previous } = get();
+        const widget = widgets.find((w) => w.instanceId === instanceId);
+        if (!widget) return;
+        set({ clipboard: structuredClone(widget) });
+        // The old clipboard entry may be a widget that was removed after it
+        // was copied (kept alive so it could still be pasted). Now that it
+        // can't be pasted any more, release its data.
+        if (
+          previous &&
+          previous.instanceId !== instanceId &&
+          !widgets.some((w) => w.instanceId === previous.instanceId)
+        ) {
+          void deleteWidgetData([previous.instanceId]);
+        }
       },
       pasteWidget: (pageId) => {
         const { clipboard, widgets } = get();
         if (!clipboard) return;
         const now = Date.now();
         const newId = `${clipboard.displayTypeId}-${now}-${Math.random().toString(36).slice(2, 6)}`;
-        const newWidget: WidgetConfig = {
-          ...structuredClone(clipboard),
-          instanceId: newId,
-          pageId,
-          layout: { ...clipboard.layout, x: 0, y: 0 },
-          createdAt: now,
-          updatedAt: now,
-        };
+        const newWidget = placeWidget(
+          {
+            ...structuredClone(clipboard),
+            instanceId: newId,
+            pageId,
+            createdAt: now,
+            updatedAt: now,
+          },
+          widgets,
+        );
         set({ widgets: [...widgets, newWidget] });
-        cloneWidgetData(clipboard.instanceId, newId);
+        void cloneWidgetData(clipboard.instanceId, newId);
       },
       duplicateWidget: (instanceId) => {
         const { widgets } = get();
@@ -129,20 +217,27 @@ export const useWidgetStore = create<WidgetStore>()(
         if (!widget) return;
         const now = Date.now();
         const newId = `${widget.displayTypeId}-${now}-${Math.random().toString(36).slice(2, 6)}`;
-        const newWidget: WidgetConfig = {
-          ...structuredClone(widget),
-          instanceId: newId,
-          layout: { ...widget.layout, x: 0, y: 0 },
-          createdAt: now,
-          updatedAt: now,
-        };
+        // Prefer the slot immediately to the right, then directly below.
+        const cols = useLayoutStore.getState().gridConfig.columns;
+        const { x, y, w, h } = widget.layout;
+        const preferred = x + w + w <= cols ? { x: x + w, y } : { x, y: y + h };
+        const newWidget = placeWidget(
+          {
+            ...structuredClone(widget),
+            instanceId: newId,
+            createdAt: now,
+            updatedAt: now,
+          },
+          widgets,
+          preferred,
+        );
         set({ widgets: [...widgets, newWidget] });
-        cloneWidgetData(instanceId, newId);
+        void cloneWidgetData(instanceId, newId);
       },
     }),
     {
       name: "nova-tab-widgets",
-      storage: localStorage_,
+      storage: persistLocalStorage,
       version: 1,
       partialize: (state) => ({ widgets: state.widgets }),
       migrate: (persisted: any) => {

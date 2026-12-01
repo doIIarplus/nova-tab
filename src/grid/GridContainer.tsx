@@ -1,4 +1,5 @@
-import { useMemo, useCallback, useRef } from "react";
+import { useMemo, useCallback, useRef, useState } from "react";
+import { LayoutGrid, Lock, Plus } from "lucide-react";
 import {
   ResponsiveGridLayout,
   useContainerWidth,
@@ -15,7 +16,10 @@ import "react-grid-layout/css/styles.css";
 import { useLayoutStore } from "@/stores/layout-store.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
+import { usePageSecurityStore } from "@/stores/page-security-store.js";
 import { WidgetShell } from "@/widgets/base/WidgetShell.js";
+import { PageUnlockModal } from "@/components/PageUnlockModal.js";
+import { buttonClass } from "@/components/ui/button-styles.js";
 
 const compactors = {
   vertical: verticalCompactor,
@@ -23,8 +27,93 @@ const compactors = {
 } as const;
 
 export function GridContainer() {
-  const gridConfig = useLayoutStore((s) => s.gridConfig);
   const currentPageId = usePageStore((s) => s.currentPageId);
+  const currentPage = usePageStore((s) => s.pages.find((p) => p.id === currentPageId));
+  const securityHydrated = usePageSecurityStore((s) => s.hydrated);
+  const unlocked = usePageSecurityStore((s) => s.unlockedPages[currentPageId] === true);
+
+  // A locked page stays hidden until it's unlocked this browser session — this
+  // also covers the page a new tab boots onto, not just tab clicks.
+  if (currentPage?.lockType && !unlocked) {
+    return (
+      <LockedPage
+        pageId={currentPageId}
+        pageName={currentPage.name}
+        lockType={currentPage.lockType}
+        checking={!securityHydrated}
+      />
+    );
+  }
+  return <PageGrid pageId={currentPageId} />;
+}
+
+function LockedPage({
+  pageId,
+  pageName,
+  lockType,
+  checking,
+}: {
+  pageId: string;
+  pageName: string;
+  lockType: "pin" | "totp";
+  checking: boolean;
+}) {
+  const [showUnlock, setShowUnlock] = useState(false);
+  if (checking) return null;
+  return (
+    <div className="min-h-[70vh] flex items-center justify-center" style={{ fontSize: "16px" }}>
+      <div className="flex flex-col items-center gap-3 text-center max-w-xs">
+        <div className="w-12 h-12 rounded-full bg-surface-800/80 ring-1 ring-surface-700/50 flex items-center justify-center">
+          <Lock size={20} className="text-surface-300" aria-hidden />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold text-surface-50">{pageName} is locked</h2>
+          <p className="text-sm text-surface-400 mt-1">
+            {lockType === "pin"
+              ? "Enter the page PIN to view its widgets."
+              : "Enter a code from your authenticator app to view its widgets."}
+          </p>
+        </div>
+        <button onClick={() => setShowUnlock(true)} className={buttonClass("primary")} autoFocus>
+          Unlock page
+        </button>
+      </div>
+      {showUnlock && (
+        <PageUnlockModal
+          pageId={pageId}
+          pageName={pageName}
+          lockType={lockType}
+          onClose={() => setShowUnlock(false)}
+          onUnlocked={() => setShowUnlock(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function EmptyPage() {
+  return (
+    <div className="min-h-[70vh] flex items-center justify-center" style={{ fontSize: "16px" }}>
+      <div className="flex flex-col items-center gap-2 text-center max-w-xs">
+        <LayoutGrid size={20} className="text-surface-500" aria-hidden />
+        <p className="text-sm font-medium text-surface-300">This page is empty</p>
+        <p className="text-xs text-surface-500">
+          Add a widget to start building your dashboard.
+        </p>
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("nova:open-widget-picker"))}
+          className={buttonClass("secondary", "sm", "mt-1")}
+        >
+          <Plus size={14} />
+          Add widget
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PageGrid({ pageId: currentPageId }: { pageId: string }) {
+  const gridConfig = useLayoutStore((s) => s.gridConfig);
   const allWidgets = useWidgetStore((s) => s.widgets);
   const updateAllLayouts = useWidgetStore((s) => s.updateAllLayouts);
 
@@ -131,7 +220,8 @@ export function GridContainer() {
 
   return (
     <div ref={containerRef}>
-      {mounted && (
+      {mounted && widgets.length === 0 && <EmptyPage />}
+      {mounted && widgets.length > 0 && (
         <ResponsiveGridLayout
           width={width}
           className="layout"

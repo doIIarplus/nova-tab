@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { BubbleMenu } from "@tiptap/react/menus";
+import { useEditorState } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
 import {
   Bold,
@@ -23,53 +24,86 @@ interface BubbleToolbarProps {
   editor: Editor;
 }
 
+// Stable references: BubbleMenu re-dispatches its options whenever these
+// props change identity, so they must not be recreated on every render.
+const MENU_OPTIONS = { placement: "top", offset: { mainAxis: 8 } } as const;
+const MENU_STYLE = { zIndex: 9999 };
+const appendToBody = () => document.body;
+
+// Don't show when inside a table (TableToolbar handles that)
+function shouldShowBubble({ editor: ed }: { editor: Editor }) {
+  if (ed.isActive("tableCell") || ed.isActive("tableHeader")) return false;
+  return ed.state.selection.content().size > 0;
+}
+
 export function BubbleToolbar({ editor }: BubbleToolbarProps) {
   const [linkInput, setLinkInput] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState<"text" | "highlight" | null>(null);
   const [showFontSize, setShowFontSize] = useState(false);
 
-  const handleLinkSubmit = useCallback(() => {
-    if (linkInput.trim()) {
-      const url = linkInput.match(/^https?:\/\//)
-        ? linkInput.trim()
-        : `https://${linkInput.trim()}`;
-      editor.chain().focus().setLink({ href: url }).run();
-    }
+  // Re-render on selection/format changes. Without this the active states only
+  // refreshed when the parent happened to re-render, so selecting plain text
+  // after bold text still showed Bold as on.
+  const fmt = useEditorState({
+    editor,
+    selector: ({ editor: ed }) => {
+      const textStyle = ed.getAttributes("textStyle");
+      return {
+        bold: ed.isActive("bold"),
+        italic: ed.isActive("italic"),
+        strike: ed.isActive("strike"),
+        code: ed.isActive("code"),
+        link: ed.isActive("link"),
+        highlight: ed.isActive("highlight"),
+        textColor: (textStyle.color as string | undefined) ?? null,
+        fontSize: (textStyle.fontSize as string | undefined) ?? null,
+        highlightColor: (ed.getAttributes("highlight").color as string | undefined) ?? null,
+        alignLeft: ed.isActive({ textAlign: "left" }),
+        alignCenter: ed.isActive({ textAlign: "center" }),
+        alignRight: ed.isActive({ textAlign: "right" }),
+        alignJustify: ed.isActive({ textAlign: "justify" }),
+      };
+    },
+  });
+
+  const closeLinkInput = useCallback(() => {
     setShowLinkInput(false);
     setLinkInput("");
-  }, [editor, linkInput]);
+  }, []);
 
-  const handleLinkToggle = useCallback(() => {
-    if (editor.isActive("link")) {
-      editor.chain().focus().unsetLink().run();
-      return;
+  const handleLinkSubmit = useCallback(() => {
+    const raw = linkInput.trim();
+    if (raw) {
+      const url = /^(https?:\/\/|mailto:)/i.test(raw) ? raw : `https://${raw}`;
+      editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
     }
-    setShowLinkInput(true);
-    setLinkInput("");
-  }, [editor]);
+    closeLinkInput();
+  }, [editor, linkInput, closeLinkInput]);
 
-  // Don't show when inside a table (TableToolbar handles that)
-  const shouldShow = useCallback(
-    ({ editor: ed }: { editor: Editor }) => {
-      if (ed.isActive("tableCell") || ed.isActive("tableHeader")) return false;
-      return ed.state.selection.content().size > 0;
-    },
-    [],
-  );
+  const handleHide = useCallback(() => {
+    // Reset transient UI so the next selection opens a clean toolbar.
+    setShowLinkInput(false);
+    setLinkInput("");
+    setShowColorPicker(null);
+    setShowFontSize(false);
+  }, []);
+
+  const options = useMenuOptions(handleHide);
 
   return (
     <BubbleMenu
       editor={editor}
-      options={{
-        placement: "top",
-        offset: { mainAxis: 8 },
-      }}
-      shouldShow={shouldShow}
-      appendTo={() => document.body}
-      style={{ zIndex: 9999 }}
+      options={options}
+      shouldShow={shouldShowBubble}
+      appendTo={appendToBody}
+      style={MENU_STYLE}
     >
-      <div className="flex items-center gap-0.5 bg-surface-850 border border-surface-700/50 rounded-lg shadow-xl p-1">
+      <div
+        role="toolbar"
+        aria-label="Text formatting"
+        className="flex items-center gap-0.5 bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-1"
+      >
         {showLinkInput ? (
           <form
             onSubmit={(e) => {
@@ -82,20 +116,22 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
               type="text"
               value={linkInput}
               onChange={(e) => setLinkInput(e.target.value)}
-              placeholder="Paste link..."
+              placeholder="Paste or type a link"
+              aria-label="Link URL"
               autoFocus
-              className="bg-surface-800 border border-surface-700 rounded px-2 py-1 text-xs text-surface-200 placeholder:text-surface-600 w-44 focus:outline-none focus:border-accent-500/50"
+              className="bg-surface-800 border border-surface-700 rounded-md px-2 py-1 text-sm text-surface-200 placeholder:text-surface-500 w-48 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
-                  setShowLinkInput(false);
-                  setLinkInput("");
+                  e.preventDefault();
+                  closeLinkInput();
                   editor.commands.focus();
                 }
               }}
             />
             <button
               type="submit"
-              className="p-1 text-accent-400 hover:text-accent-300 transition-colors cursor-pointer text-xs font-medium"
+              disabled={!linkInput.trim()}
+              className="h-7 px-2 rounded-md text-accent-400 hover:bg-surface-800 transition-colors cursor-pointer text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
             >
               Add
             </button>
@@ -104,25 +140,25 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
           <>
             {/* Text formatting */}
             <ToolbarButton
-              active={editor.isActive("bold")}
+              active={!!fmt?.bold}
               onClick={() => editor.chain().focus().toggleBold().run()}
               icon={<Bold size={14} />}
               title="Bold (Ctrl+B)"
             />
             <ToolbarButton
-              active={editor.isActive("italic")}
+              active={!!fmt?.italic}
               onClick={() => editor.chain().focus().toggleItalic().run()}
               icon={<Italic size={14} />}
               title="Italic (Ctrl+I)"
             />
             <ToolbarButton
-              active={editor.isActive("strike")}
+              active={!!fmt?.strike}
               onClick={() => editor.chain().focus().toggleStrike().run()}
               icon={<Strikethrough size={14} />}
               title="Strikethrough"
             />
             <ToolbarButton
-              active={editor.isActive("code")}
+              active={!!fmt?.code}
               onClick={() => editor.chain().focus().toggleCode().run()}
               icon={<Code size={14} />}
               title="Inline code"
@@ -131,17 +167,22 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
             <Divider />
 
             {/* Link */}
-            {editor.isActive("link") ? (
+            {fmt?.link ? (
               <ToolbarButton
                 active
-                onClick={() => editor.chain().focus().unsetLink().run()}
+                onClick={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()}
                 icon={<Unlink size={14} />}
                 title="Remove link"
               />
             ) : (
               <ToolbarButton
                 active={false}
-                onClick={handleLinkToggle}
+                onClick={() => {
+                  setShowLinkInput(true);
+                  setLinkInput("");
+                  setShowColorPicker(null);
+                  setShowFontSize(false);
+                }}
                 icon={<Link2 size={14} />}
                 title="Add link"
               />
@@ -152,19 +193,20 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
             {/* Text color */}
             <div className="relative">
               <ToolbarButton
-                active={!!editor.getAttributes("textStyle").color}
+                active={!!fmt?.textColor}
+                expanded={showColorPicker === "text"}
                 onClick={() => {
                   setShowColorPicker(showColorPicker === "text" ? null : "text");
                   setShowFontSize(false);
                 }}
                 icon={<Palette size={14} />}
                 title="Text color"
-                indicatorColor={editor.getAttributes("textStyle").color}
+                indicatorColor={fmt?.textColor ?? undefined}
               />
               {showColorPicker === "text" && (
                 <ColorPicker
                   mode="text"
-                  activeColor={editor.getAttributes("textStyle").color ?? null}
+                  activeColor={fmt?.textColor ?? null}
                   onSelect={(color) => {
                     if (color) {
                       editor.chain().focus().setColor(color).run();
@@ -180,22 +222,23 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
             {/* Highlight */}
             <div className="relative">
               <ToolbarButton
-                active={editor.isActive("highlight")}
+                active={!!fmt?.highlight}
+                expanded={showColorPicker === "highlight"}
                 onClick={() => {
                   setShowColorPicker(showColorPicker === "highlight" ? null : "highlight");
                   setShowFontSize(false);
                 }}
                 icon={<Highlighter size={14} />}
                 title="Highlight"
-                indicatorColor={editor.getAttributes("highlight").color}
+                indicatorColor={fmt?.highlightColor ?? undefined}
               />
               {showColorPicker === "highlight" && (
                 <ColorPicker
                   mode="highlight"
-                  activeColor={editor.getAttributes("highlight").color ?? null}
+                  activeColor={fmt?.highlightColor ?? null}
                   onSelect={(color) => {
                     if (color) {
-                      editor.chain().focus().toggleHighlight({ color }).run();
+                      editor.chain().focus().setHighlight({ color }).run();
                     } else {
                       editor.chain().focus().unsetHighlight().run();
                     }
@@ -208,7 +251,8 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
             {/* Font size */}
             <div className="relative">
               <ToolbarButton
-                active={!!editor.getAttributes("textStyle").fontSize}
+                active={!!fmt?.fontSize}
+                expanded={showFontSize}
                 onClick={() => {
                   setShowFontSize(!showFontSize);
                   setShowColorPicker(null);
@@ -218,7 +262,7 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
               />
               {showFontSize && (
                 <FontSizePicker
-                  activeSize={editor.getAttributes("textStyle").fontSize ?? null}
+                  activeSize={fmt?.fontSize ?? null}
                   onSelect={(size) => {
                     if (size) {
                       editor.chain().focus().setFontSize(size).run();
@@ -235,25 +279,25 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
 
             {/* Alignment */}
             <ToolbarButton
-              active={editor.isActive({ textAlign: "left" })}
+              active={!!fmt?.alignLeft}
               onClick={() => editor.chain().focus().setTextAlign("left").run()}
               icon={<AlignLeft size={14} />}
               title="Align left"
             />
             <ToolbarButton
-              active={editor.isActive({ textAlign: "center" })}
+              active={!!fmt?.alignCenter}
               onClick={() => editor.chain().focus().setTextAlign("center").run()}
               icon={<AlignCenter size={14} />}
               title="Align center"
             />
             <ToolbarButton
-              active={editor.isActive({ textAlign: "right" })}
+              active={!!fmt?.alignRight}
               onClick={() => editor.chain().focus().setTextAlign("right").run()}
               icon={<AlignRight size={14} />}
               title="Align right"
             />
             <ToolbarButton
-              active={editor.isActive({ textAlign: "justify" })}
+              active={!!fmt?.alignJustify}
               onClick={() => editor.chain().focus().setTextAlign("justify").run()}
               icon={<AlignJustify size={14} />}
               title="Justify"
@@ -265,18 +309,26 @@ export function BubbleToolbar({ editor }: BubbleToolbarProps) {
   );
 }
 
+/** Menu options with a stable identity that only changes if `onHide` does. */
+function useMenuOptions(onHide: () => void) {
+  const [options] = useState(() => ({ ...MENU_OPTIONS, onHide }));
+  return options;
+}
+
 function Divider() {
-  return <div className="w-px h-4 bg-surface-700 mx-0.5" />;
+  return <div className="w-px h-4 bg-surface-700 mx-0.5" aria-hidden />;
 }
 
 function ToolbarButton({
   active,
+  expanded,
   onClick,
   icon,
   title,
   indicatorColor,
 }: {
   active: boolean;
+  expanded?: boolean;
   onClick: () => void;
   icon: React.ReactNode;
   title: string;
@@ -284,13 +336,18 @@ function ToolbarButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
+      aria-label={title}
+      aria-pressed={expanded === undefined ? active : undefined}
+      aria-expanded={expanded}
       className={cn(
-        "p-1.5 rounded transition-colors cursor-pointer relative",
+        "p-1.5 rounded-md transition-colors cursor-pointer relative",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
         active
           ? "bg-accent-500/20 text-accent-400"
-          : "text-surface-400 hover:text-surface-200 hover:bg-surface-800",
+          : "text-surface-400 hover:text-surface-100 hover:bg-surface-800",
       )}
     >
       {icon}

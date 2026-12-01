@@ -46,8 +46,11 @@ export class AlphaVantageConnector extends BaseConnector {
       volume: { type: "number", label: "Volume" },
       symbol: { type: "string", label: "Symbol" },
     },
-    defaultRefreshIntervalMs: 900_000, // 15 min
-    minRefreshIntervalMs: 300_000,
+    // The free tier allows 25 requests/day; a 15-minute default used the
+    // whole day's quota in ~6 hours. Daily/weekly/monthly series only change
+    // once a day anyway.
+    defaultRefreshIntervalMs: 4 * 3_600_000,
+    minRefreshIntervalMs: 3_600_000,
   };
 
   async fetch(
@@ -55,8 +58,10 @@ export class AlphaVantageConnector extends BaseConnector {
     credential: StoredCredential,
   ): Promise<FetchResult> {
     const symbol = (options.symbol as string)?.trim().toUpperCase();
-    const fn = (options.function as string) ?? "TIME_SERIES_DAILY";
-    const outputsize = (options.outputsize as string) ?? "compact";
+    const fn = ["TIME_SERIES_DAILY", "TIME_SERIES_WEEKLY", "TIME_SERIES_MONTHLY"].includes(options.function as string)
+      ? (options.function as string)
+      : "TIME_SERIES_DAILY";
+    const outputsize = options.outputsize === "full" ? "full" : "compact";
 
     // Symbol is now optional — configured at widget level.
     // If no symbol, return an empty dataset (no error).
@@ -72,7 +77,7 @@ export class AlphaVantageConnector extends BaseConnector {
     }
 
     try {
-      const url = `https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(symbol)}&outputsize=${outputsize}&apikey=${credential.apiKey}`;
+      const url = `https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(symbol)}&outputsize=${outputsize}&apikey=${encodeURIComponent(credential.apiKey)}`;
       const res = await fetch(url);
       if (!res.ok) {
         return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`);
@@ -81,15 +86,40 @@ export class AlphaVantageConnector extends BaseConnector {
       const json = await res.json();
 
       if (json["Error Message"]) {
-        return this.error("API_ERROR", json["Error Message"]);
+        // Almost always an unknown ticker
+        return this.error(
+          "CONFIG_INVALID",
+          `Alpha Vantage doesn't recognize the symbol "${symbol}" — check the ticker.`,
+        );
       }
-      if (json["Note"]) {
-        return this.error("RATE_LIMITED", json["Note"]);
-      }
-      // Newer Alpha Vantage responses report daily-quota exhaustion under
-      // an "Information" key (HTTP 200) instead of "Note".
-      if (json["Information"]) {
-        return this.error("RATE_LIMITED", json["Information"]);
+      // Alpha Vantage reports limits and plan restrictions as HTTP 200 with
+      // a "Note" (per-minute burst) or "Information" (daily quota, premium-
+      // only parameters) key.
+      const notice = String(json["Note"] ?? json["Information"] ?? "");
+      if (notice) {
+        if (/premium/i.test(notice)) {
+          return this.error(
+            "CONFIG_INVALID",
+            outputsize === "full"
+              ? "Full history needs an Alpha Vantage premium plan — set History length to Last 100 data points."
+              : "That data type needs an Alpha Vantage premium plan — pick another data type.",
+          );
+        }
+        if (/per day|daily|25 requests/i.test(notice) && !/per minute|call frequency/i.test(notice)) {
+          return this.error(
+            "RATE_LIMITED",
+            "Alpha Vantage's free plan allows 25 requests a day — prices will refresh after the limit resets.",
+            msUntilNextUtcDay(),
+          );
+        }
+        if (/invalid api key|apikey/i.test(notice) && !/rate|frequency|per minute/i.test(notice)) {
+          return this.error("AUTH_EXPIRED", "Alpha Vantage didn't accept the API key — update it in Connectors.");
+        }
+        return this.error(
+          "RATE_LIMITED",
+          "Alpha Vantage is limiting requests — Nova Tab will retry in a few minutes.",
+          5 * 60_000,
+        );
       }
 
       // Find the time series key (varies by function)
@@ -99,13 +129,18 @@ export class AlphaVantageConnector extends BaseConnector {
       }
 
       const timeSeries = json[tsKey] as Record<string, Record<string, string>>;
+      // Missing prices become null, not 0 (a $0 close would wreck charts)
+      const num = (v: string | undefined) => {
+        const n = parseFloat(v ?? "");
+        return Number.isFinite(n) ? n : null;
+      };
       const records = Object.entries(timeSeries).map(([date, values]) => ({
         date,
-        open: parseFloat(values["1. open"] ?? "0") || 0,
-        high: parseFloat(values["2. high"] ?? "0") || 0,
-        low: parseFloat(values["3. low"] ?? "0") || 0,
-        close: parseFloat(values["4. close"] ?? "0") || 0,
-        volume: parseInt(values["5. volume"] ?? "0", 10) || 0,
+        open: num(values["1. open"]),
+        high: num(values["2. high"]),
+        low: num(values["3. low"]),
+        close: num(values["4. close"]),
+        volume: num(values["5. volume"]),
         symbol,
       }));
 
@@ -132,14 +167,25 @@ export class AlphaVantageConnector extends BaseConnector {
     };
   }
 
-  private error(code: "AUTH_EXPIRED" | "RATE_LIMITED" | "NETWORK_ERROR" | "API_ERROR" | "CONFIG_INVALID", message: string): FetchResult {
+  private error(
+    code: "AUTH_EXPIRED" | "RATE_LIMITED" | "NETWORK_ERROR" | "API_ERROR" | "CONFIG_INVALID",
+    message: string,
+    retryAfterMs?: number,
+  ): FetchResult {
     return {
       success: false,
       data: { schemaVersion: 1, connectorTypeId: "alpha-vantage", connectorInstanceId: "", fields: this.manifest.outputSchema, records: [] },
-      error: { code, message },
+      error: { code, message, ...(retryAfterMs ? { retryAfterMs } : {}) },
       metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
     };
   }
+}
+
+/** Alpha Vantage's daily quota resets at midnight; wait until just after. */
+function msUntilNextUtcDay(): number {
+  const now = new Date();
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 5);
+  return Math.max(60_000, next - now.getTime());
 }
 
 export const alphaVantageConnector = new AlphaVantageConnector();

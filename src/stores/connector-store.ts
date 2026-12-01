@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { localStorage_ } from "@/core/storage/chrome-storage.js";
+import { persistLocalStorage } from "./persist-storage.js";
 import type { ConnectorInstanceConfig, StoredDataEntry } from "@/core/types/connector.js";
 
 interface ConnectorStore {
@@ -34,7 +34,7 @@ export const useConnectorStore = create<ConnectorStore>()(
     }),
     {
       name: "nova-tab-connectors",
-      storage: localStorage_,
+      storage: persistLocalStorage,
     },
   ),
 );

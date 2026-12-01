@@ -1,4 +1,4 @@
-import { useMemo, useCallback } from "react";
+import { memo, useMemo, useCallback, useEffect, useRef } from "react";
 import { useEditor, EditorContent, ReactRenderer } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -15,7 +15,8 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Image from "@tiptap/extension-image";
 import { computePosition, flip, shift, offset } from "@floating-ui/dom";
-import type { Editor, Range } from "@tiptap/core";
+import type { Editor, EditorOptions, Range } from "@tiptap/core";
+import type { EditorView } from "@tiptap/pm/view";
 import type { SuggestionOptions, SuggestionProps, SuggestionKeyDownProps } from "@tiptap/suggestion";
 
 import { SlashCommand } from "./slash-command.js";
@@ -41,12 +42,139 @@ import { SmartChip } from "./extensions/smart-chip.js";
 import { isUrl, fetchUrlMetadata } from "./extensions/url-metadata.js";
 import { compressImage } from "./extensions/image-utils.js";
 
+/** Content saved by another tab; `rev` changes each time it should be applied. */
+export interface ExternalContent {
+  html: string;
+  rev: number;
+}
+
 interface RichNotesEditorProps {
   initialContent: string;
+  /** Replaces the document (without emitting onUpdate) whenever `rev` changes. */
+  externalContent?: ExternalContent | null;
   onUpdate: (html: string) => void;
   placeholder?: string;
   theme: NotesTheme;
 }
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** Insert a compressed image at `pos` (or the selection), ignoring failures and destroyed views. */
+function insertImage(view: EditorView, file: File, pos?: number) {
+  compressImage(file, 1200)
+    .then((src) => {
+      if (view.isDestroyed) return;
+      const node = view.state.schema.nodes.image!.create({ src });
+      const tr =
+        pos !== undefined
+          ? view.state.tr.insert(Math.min(pos, view.state.doc.content.size), node)
+          : view.state.tr.replaceSelectionWith(node);
+      view.dispatch(tr);
+    })
+    .catch(() => {
+      /* unreadable image — nothing to insert */
+    });
+}
+
+const editorProps: EditorOptions["editorProps"] = {
+  attributes: {
+    class: "prose-editor focus:outline-none h-full",
+    "data-no-drag": "",
+  },
+  // Handle pasted URLs → smart chips (or a link over selected text)
+  handlePaste(view, event) {
+    const text = event.clipboardData?.getData("text/plain");
+    const inCode = view.state.selection.$from.parent.type.spec.code;
+    if (text && !inCode && isUrl(text.trim())) {
+      const url = text.trim();
+      const { state } = view;
+
+      // Pasting a URL over selected text links that text instead of replacing it.
+      if (!state.selection.empty && state.schema.marks.link) {
+        const { from, to } = state.selection;
+        view.dispatch(state.tr.addMark(from, to, state.schema.marks.link.create({ href: url })));
+        return true;
+      }
+
+      const fallbackTitle = hostnameOf(url);
+      const chipNode = state.schema.nodes.smartChip?.create({
+        url,
+        title: fallbackTitle,
+        favicon: null,
+        chipType: "link",
+      });
+      if (chipNode) {
+        const tr = state.tr.replaceSelectionWith(chipNode);
+        tr.insertText(" ");
+        view.dispatch(tr);
+        // Async: fetch real metadata and update the chip
+        fetchUrlMetadata(url)
+          .then((meta) => {
+            if (view.isDestroyed) return;
+            const { state: current } = view;
+            const updateTr = current.tr;
+            let updated = false;
+            current.doc.descendants((node, pos) => {
+              if (updated || node.type.name !== "smartChip" || node.attrs.url !== url) return;
+              // Only update if title is still the hostname (not yet fetched)
+              if (node.attrs.title === fallbackTitle) {
+                updateTr.setNodeMarkup(pos, undefined, {
+                  ...node.attrs,
+                  title: meta.title,
+                  favicon: meta.favicon,
+                  chipType: meta.chipType,
+                });
+                updated = true;
+              }
+            });
+            if (updated) view.dispatch(updateTr);
+          })
+          .catch(() => {
+            /* keep the hostname chip */
+          });
+        return true;
+      }
+    }
+
+    // Handle pasted images
+    const items = event.clipboardData?.items;
+    if (items) {
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            insertImage(view, file);
+            return true;
+          }
+        }
+      }
+    }
+
+    return false;
+  },
+  // Handle dropped images
+  handleDrop(view, event) {
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      for (const file of Array.from(files)) {
+        if (file.type.startsWith("image/")) {
+          event.preventDefault();
+          const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          insertImage(view, file, pos?.pos ?? view.state.selection.from);
+          return true;
+        }
+      }
+    }
+    return false;
+  },
+};
 
 function createSuggestionRenderer(): SuggestionOptions<SlashCommandItem, SlashCommandItem>["render"] {
   return () => {
@@ -149,7 +277,7 @@ function createAtMentionRenderer(): SuggestionOptions<AtMentionItem, AtMentionIt
         document.body.appendChild(popup);
 
         component = new ReactRenderer(AtMentionMenu, {
-          props: { items: props.items, command: props.command },
+          props: { items: props.items, command: props.command, query: props.query },
           editor: props.editor,
         });
         popup.appendChild(component.element);
@@ -170,12 +298,12 @@ function createAtMentionRenderer(): SuggestionOptions<AtMentionItem, AtMentionIt
           popup.style.zIndex = "9999";
           document.body.appendChild(popup);
           component = new ReactRenderer(AtMentionMenu, {
-            props: { items: props.items, command: props.command },
+            props: { items: props.items, command: props.command, query: props.query },
             editor: props.editor,
           });
           popup.appendChild(component.element);
         } else {
-          component?.updateProps({ items: props.items, command: props.command });
+          component?.updateProps({ items: props.items, command: props.command, query: props.query });
         }
         updatePosition(props, popup);
       },
@@ -213,10 +341,11 @@ function executeAtCommand({ editor: ed, range, props: item }: { editor: Editor; 
   }
 }
 
-export function RichNotesEditor({
+export const RichNotesEditor = memo(function RichNotesEditor({
   initialContent,
+  externalContent,
   onUpdate,
-  placeholder = "Type '/' for commands, '@today' for date...",
+  placeholder = "Type '/' for commands or '@today' for a date",
   theme,
 }: RichNotesEditorProps) {
   // Memoize extensions so useEditor doesn't call setOptions() on every render
@@ -281,114 +410,44 @@ export function RichNotesEditor({
     extensions,
     content: initialContent,
     immediatelyRender: true,
-    editorProps: {
-      attributes: {
-        class: "prose-editor focus:outline-none h-full",
-        "data-no-drag": "",
-      },
-      // Handle pasted URLs → smart chips
-      handlePaste(view, event) {
-        const text = event.clipboardData?.getData("text/plain");
-        if (text && isUrl(text.trim())) {
-          const url = text.trim();
-          const { tr } = view.state;
-          const chipNode = view.state.schema.nodes.smartChip?.create({
-            url,
-            title: new URL(url).hostname.replace(/^www\./, ""),
-            favicon: null,
-            chipType: "link",
-          });
-          if (chipNode) {
-            tr.replaceSelectionWith(chipNode);
-            // Add a space after
-            tr.insertText(" ");
-            view.dispatch(tr);
-            // Async: fetch real metadata and update the chip
-            fetchUrlMetadata(url).then((meta) => {
-              const { state } = view;
-              const { tr: updateTr } = state;
-              let updated = false;
-              state.doc.descendants((node, pos) => {
-                if (
-                  updated ||
-                  node.type.name !== "smartChip" ||
-                  node.attrs.url !== url
-                )
-                  return;
-                // Only update if title is still the hostname (not yet fetched)
-                if (node.attrs.title === new URL(url).hostname.replace(/^www\./, "")) {
-                  updateTr.setNodeMarkup(pos, undefined, {
-                    ...node.attrs,
-                    title: meta.title,
-                    favicon: meta.favicon,
-                    chipType: meta.chipType,
-                  });
-                  updated = true;
-                }
-              });
-              if (updated) view.dispatch(updateTr);
-            });
-            return true;
-          }
-        }
-
-        // Handle pasted images
-        const items = event.clipboardData?.items;
-        if (items) {
-          for (const item of Array.from(items)) {
-            if (item.type.startsWith("image/")) {
-              const file = item.getAsFile();
-              if (file) {
-                event.preventDefault();
-                compressImage(file, 1200).then((src) => {
-                  view.dispatch(
-                    view.state.tr.replaceSelectionWith(
-                      view.state.schema.nodes.image!.create({ src }),
-                    ),
-                  );
-                });
-                return true;
-              }
-            }
-          }
-        }
-
-        return false;
-      },
-      // Handle dropped images
-      handleDrop(view, event) {
-        const files = event.dataTransfer?.files;
-        if (files && files.length > 0) {
-          for (const file of Array.from(files)) {
-            if (file.type.startsWith("image/")) {
-              event.preventDefault();
-              const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              compressImage(file, 1200).then((src) => {
-                const node = view.state.schema.nodes.image!.create({ src });
-                const tr = view.state.tr.insert(pos?.pos ?? view.state.selection.from, node);
-                view.dispatch(tr);
-              });
-              return true;
-            }
-          }
-        }
-        return false;
-      },
-    },
+    // Module-level constant: a fresh object each render made useEditor call
+    // setOptions()/view.setProps() on every keystroke.
+    editorProps,
     onUpdate: ({ editor: ed }) => {
       onUpdate(ed.getHTML());
     },
   });
 
+  // Another tab saved this note — swap the document in without echoing an
+  // update back, and keep the caret roughly where it was.
+  const appliedRevRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !externalContent) return;
+    if (appliedRevRef.current === externalContent.rev) return;
+    appliedRevRef.current = externalContent.rev;
+    if (editor.getHTML() === externalContent.html) return;
+    const { from } = editor.state.selection;
+    editor.commands.setContent(externalContent.html, { emitUpdate: false });
+    const max = editor.state.doc.content.size;
+    editor.commands.setTextSelection(Math.max(0, Math.min(from, max)));
+  }, [editor, externalContent]);
+
   const cssVars = themeToCSS(theme);
   const hasBgImage = !!theme.bgImage;
 
-  // Click anywhere in the editor area to focus — covers padding, empty space, etc.
-  const handleClick = useCallback(() => {
-    if (editor && !editor.isFocused) {
-      editor.commands.focus();
-    }
-  }, [editor]);
+  // Clicking the padding / empty space below the text puts the caret at the
+  // end — without scrolling the page or the widget (STYLE_GUIDE §10).
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (!editor || editor.isDestroyed || editor.isFocused) return;
+      // React bubbles clicks from portals (toolbars, pickers) through here too;
+      // only react to clicks physically inside this box, outside the text.
+      const target = e.target as HTMLElement;
+      if (!e.currentTarget.contains(target) || target.closest(".ProseMirror")) return;
+      editor.commands.focus("end", { scrollIntoView: false });
+    },
+    [editor],
+  );
 
   return (
     <div
@@ -404,7 +463,7 @@ export function RichNotesEditor({
         <div
           className="absolute inset-0 bg-cover bg-center rounded-lg pointer-events-none"
           style={{
-            backgroundImage: `url(${theme.bgImage})`,
+            backgroundImage: `url(${JSON.stringify(theme.bgImage)})`,
             opacity: theme.bgImageOpacity ?? 0.15,
           }}
         />
@@ -420,4 +479,4 @@ export function RichNotesEditor({
       </div>
     </div>
   );
-}
+});

@@ -16,7 +16,10 @@ import {
   formatHoursShort,
   formatDurationShort,
   formatDateLabel,
+  HEALTH_COLORS,
+  ACTIVITY_RING_COLORS,
 } from "./health-helpers.js";
+import { computeExercisePRs, isoDay, localDayKey } from "./hevy-shared.js";
 import { EmptyState } from "./EmptyState.js";
 import { cn } from "@/lib/cn.js";
 
@@ -35,6 +38,8 @@ interface Row {
 
 interface Classified {
   appleMetricByDay: Map<string, Map<string, number>>;
+  /** Units reported for each Apple metric name (e.g. weight "kg" vs "lb"). */
+  appleUnits: Map<string, string>;
   appleWorkouts: Row[];
   ouraSleep: Row[];
   ouraReadiness: Row[];
@@ -43,9 +48,28 @@ interface Classified {
   hevyWorkouts: Row[];
 }
 
+/** Apple metrics that accumulate over a day (sum the samples). Everything
+ *  else — weight, BMI, resting HR, HRV… — is a point reading, and summing two
+ *  weigh-ins on the same day reported a 360 lb body weight. */
+const CUMULATIVE_METRICS = new Set([
+  "active_energy",
+  "basal_energy_burned",
+  "apple_exercise_time",
+  "apple_stand_hour",
+  "apple_stand_time",
+  "step_count",
+  "steps",
+  "walking_running_distance",
+  "cycling_distance",
+  "swimming_distance",
+  "flights_climbed",
+  "time_in_daylight",
+  "mindful_minutes",
+]);
+
+/** Local calendar day for a row date (UTC timestamps → user's day). */
 function dayKey(d: unknown): string | null {
-  if (typeof d !== "string" || !d) return null;
-  return d.slice(0, 10);
+  return localDayKey(d) || null;
 }
 
 function num(v: unknown): number | null {
@@ -58,6 +82,7 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
   const classified = useMemo<Classified>(() => {
     const c: Classified = {
       appleMetricByDay: new Map(),
+      appleUnits: new Map(),
       appleWorkouts: [],
       ouraSleep: [],
       ouraReadiness: [],
@@ -66,6 +91,8 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
       hevyWorkouts: [],
     };
     if (!data) return c;
+    // Running sample counts for point-reading metrics, so they average.
+    const counts = new Map<string, number>();
 
     for (const row of data.rows) {
       const d = dayKey(row.date);
@@ -92,16 +119,29 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
         const name = typeof row.name === "string" ? row.name : null;
         if (name === "sleep_analysis") {
           const bucket = c.appleMetricByDay.get(d) ?? new Map<string, number>();
-          const total = num(row.totalSleep);
-          if (total != null) bucket.set("sleep_hours", total);
+          // Several sources can report the same night — keep the fullest
+          // record rather than whichever row happened to come last.
+          const total = num(row.totalSleep) || num(row.asleep);
+          if (total != null && total > (bucket.get("sleep_hours") ?? 0)) {
+            bucket.set("sleep_hours", total);
+          }
           c.appleMetricByDay.set(d, bucket);
           continue;
         }
         const val = num(row.qty);
         if (name == null || val == null) continue;
         const bucket = c.appleMetricByDay.get(d) ?? new Map<string, number>();
-        bucket.set(name, (bucket.get(name) ?? 0) + val);
+        if (CUMULATIVE_METRICS.has(name)) {
+          bucket.set(name, (bucket.get(name) ?? 0) + val);
+        } else {
+          const k = `${d}|${name}`;
+          const n = (counts.get(k) ?? 0) + 1;
+          counts.set(k, n);
+          const prev = bucket.get(name) ?? 0;
+          bucket.set(name, prev + (val - prev) / n); // running mean
+        }
         c.appleMetricByDay.set(d, bucket);
+        if (typeof row.units === "string" && row.units) c.appleUnits.set(name, row.units);
         continue;
       }
       if (row.kind === "workout") {
@@ -147,7 +187,7 @@ export function HealthSummary({ data, dimensions }: WidgetRenderProps) {
       buildBodyCard(classified, signals),
       buildWorkoutCard(classified),
       buildVitalsCard(classified),
-      buildPRCard(classified),
+      buildPRCard(classified, signals),
     ];
     return list.filter((c): c is Card => c != null);
   }, [classified, signals]);
@@ -216,8 +256,11 @@ interface Signals {
   readinessScore: number | null;
   readinessBaseline: number | null;
   readinessTier: Tier | null;
+  /** Resting heart rate in bpm (Apple Health `resting_heart_rate`). */
   restingHR: number | null;
   restingHRBaseline: number | null;
+  /** Oura's resting-HR *contributor score* (1–100, higher = better). */
+  restingHRScore: number | null;
   hrvBalance: number | null;
   // Activity
   moveKcal: number | null;
@@ -230,6 +273,7 @@ interface Signals {
   // Body
   weight: number | null;
   weightWeekChange: number | null; // positive = gained
+  weightUnit: "lb" | "kg";
   bmi: number | null;
   // Workouts
   latestWorkoutDate: string | null;
@@ -252,6 +296,7 @@ function computeSignals(c: Classified): Signals {
     readinessTier: null,
     restingHR: null,
     restingHRBaseline: null,
+    restingHRScore: null,
     hrvBalance: null,
     moveKcal: null,
     moveBaseline: null,
@@ -262,6 +307,9 @@ function computeSignals(c: Classified): Signals {
     stepsBaseline: null,
     weight: null,
     weightWeekChange: null,
+    weightUnit: (c.appleUnits.get("weight_body_mass") ?? "").toLowerCase().startsWith("kg")
+      ? "kg"
+      : "lb",
     bmi: null,
     latestWorkoutDate: null,
     daysSinceWorkout: null,
@@ -278,14 +326,26 @@ function computeSignals(c: Classified): Signals {
     const sorted = [...c.ouraSleep].sort((a, b) => a.date.localeCompare(b.date));
     const latestDate = sorted[sorted.length - 1]!.date;
     const onLatest = sorted.filter((r) => r.date === latestDate);
-    s.sleepHours =
-      onLatest.map((r) => num(r.raw.totalSleep)).find((v) => v != null) ?? null;
+    // A day can hold several sleep sessions (naps); the night is the longest.
+    const longestOn = (rows: Row[]) => {
+      let best: number | null = null;
+      for (const r of rows) {
+        const v = num(r.raw.totalSleep);
+        if (v != null && (best == null || v > best)) best = v;
+      }
+      return best;
+    };
+    s.sleepHours = longestOn(onLatest);
     s.sleepScore =
       onLatest.map((r) => num(r.raw.score)).find((v) => v != null) ?? null;
-    const hourRows = sorted.filter((r) => num(r.raw.totalSleep) != null);
-    if (hourRows.length > 0) {
+    const nightly = new Map<string, number>();
+    for (const r of sorted) {
+      const v = num(r.raw.totalSleep);
+      if (v != null && v > (nightly.get(r.date) ?? 0)) nightly.set(r.date, v);
+    }
+    if (nightly.size > 0) {
       s.sleepHoursBaseline = rollingMean(
-        hourRows.map((r) => ({ date: r.date, value: num(r.raw.totalSleep) })),
+        [...nightly].map(([date, value]) => ({ date, value })),
         latestDate,
         7,
       );
@@ -315,21 +375,30 @@ function computeSignals(c: Classified): Signals {
     const sorted = [...c.ouraReadiness].sort((a, b) => a.date.localeCompare(b.date));
     const latest = sorted[sorted.length - 1]!;
     s.readinessScore = num(latest.raw.score);
-    s.restingHR = num(latest.raw.restingHeartRate);
+    // Oura's readiness `restingHeartRate` is a contributor score, not bpm.
+    s.restingHRScore = num(latest.raw.restingHeartRate);
     s.hrvBalance = num(latest.raw.hrvBalance);
     s.readinessBaseline = rollingMean(
       sorted.map((r) => ({ date: r.date, value: num(r.raw.score) })),
       latest.date,
       7,
     );
-    s.restingHRBaseline = rollingMean(
-      sorted.map((r) => ({ date: r.date, value: num(r.raw.restingHeartRate) })),
-      latest.date,
-      7,
-    );
     s.latestDate = pickLatest(s.latestDate, latest.date);
   }
   s.readinessTier = tierFromScore(s.readinessScore);
+
+  // ── Resting HR in bpm (Apple Health) ──
+  const rhrDays: { date: string; value: number }[] = [];
+  for (const [day, m] of c.appleMetricByDay) {
+    const v = m.get("resting_heart_rate");
+    if (v != null && v > 0) rhrDays.push({ date: day, value: v });
+  }
+  if (rhrDays.length > 0) {
+    rhrDays.sort((a, b) => a.date.localeCompare(b.date));
+    const latest = rhrDays[rhrDays.length - 1]!;
+    s.restingHR = latest.value;
+    s.restingHRBaseline = rollingMean(rhrDays, latest.date, 7);
+  }
 
   // ── Activity (Apple rings preferred, Oura fallback) ──
   const moveDays: { date: string; move: number; exercise: number; stand: number }[] = [];
@@ -441,28 +510,21 @@ function computeSignals(c: Classified): Signals {
   }
 
   // ── PRs ──
+  // Shared session-level PR walk (one PR per lift per session — three
+  // ascending sets in one workout used to count as three PRs).
   if (c.hevySets.length > 0) {
-    const sorted = [...c.hevySets].sort((a, b) => a.date.localeCompare(b.date));
-    const today = new Date();
-    const cut7 = new Date(today);
+    const { allPRs } = computeExercisePRs(c.hevySets.map((r) => r.raw));
+    const cut7 = new Date();
     cut7.setDate(cut7.getDate() - 7);
-    const cut30 = new Date(today);
+    const cut30 = new Date();
     cut30.setDate(cut30.getDate() - 30);
-    const cut7Str = cut7.toISOString().slice(0, 10);
-    const cut30Str = cut30.toISOString().slice(0, 10);
-    const best = new Map<string, number>();
-    for (const r of sorted) {
-      const ex = typeof r.raw.exerciseTitle === "string" ? r.raw.exerciseTitle : null;
-      const e1 = num(r.raw.estimated1RM);
-      if (!ex || e1 == null || e1 <= 0) continue;
-      const prev = best.get(ex);
-      if (prev == null || e1 > prev) {
-        if (prev != null) {
-          if (r.date >= cut7Str) s.recentPRs += 1;
-          if (r.date >= cut30Str) s.prs30d += 1;
-        }
-        best.set(ex, e1);
-      }
+    const cut7Str = isoDay(cut7);
+    const cut30Str = isoDay(cut30);
+    for (const pr of allPRs) {
+      if (pr.type !== "1rm") continue;
+      const day = localDayKey(pr.date);
+      if (day >= cut7Str) s.recentPRs += 1;
+      if (day >= cut30Str) s.prs30d += 1;
     }
   }
 
@@ -535,15 +597,15 @@ function buildNarrative(s: Signals): { sentences: string[]; tone: string } {
   const overallTier = overallTier_(s);
   const tone =
     overallTier === "great"
-      ? "text-emerald-400"
+      ? "text-success-default"
       : overallTier === "good"
-        ? "text-emerald-400/80"
+        ? "text-success-default/80"
         : overallTier === "neutral"
-          ? "text-amber-600"
+          ? "text-warning-default"
           : overallTier === "low"
-            ? "text-orange-400"
+            ? "text-warning-strong"
             : overallTier === "bad"
-              ? "text-red-400"
+              ? "text-danger-default"
               : "text-surface-400";
 
   return { sentences, tone };
@@ -692,18 +754,21 @@ function bodyOrPRLine(s: Signals): string | null {
     return `${s.prs30d} PRs in the last 30 days — you're on a tear.`;
   }
 
-  // Weight trend
+  // Weight trend (thresholds scale with the unit the scale reports in)
   if (s.weightWeekChange != null && s.weight != null) {
     const ch = s.weightWeekChange;
+    const u = s.weightUnit;
+    const big = u === "kg" ? 1.5 : 3;
+    const small = u === "kg" ? 0.5 : 1;
     const abs = Math.abs(ch).toFixed(1);
-    if (ch <= -3)
-      return `Down ${abs} lb this week — dropping fast. Keep protein and sleep high.`;
-    if (ch <= -1)
-      return `Down ${abs} lb on the week. Trend is your friend.`;
-    if (ch >= 3)
-      return `Up ${abs} lb this week. Check the scale isn't just water, then check the kitchen.`;
-    if (ch >= 1)
-      return `Up ${abs} lb this week — nothing dramatic yet, but don't coast.`;
+    if (ch <= -big)
+      return `Down ${abs} ${u} this week — dropping fast. Keep protein and sleep high.`;
+    if (ch <= -small)
+      return `Down ${abs} ${u} on the week. Trend is your friend.`;
+    if (ch >= big)
+      return `Up ${abs} ${u} this week. Check the scale isn't just water, then check the kitchen.`;
+    if (ch >= small)
+      return `Up ${abs} ${u} this week — nothing dramatic yet, but don't coast.`;
   }
 
   // BMI commentary when nothing else is loud
@@ -743,23 +808,26 @@ interface Card {
     higherIsBetter?: boolean;
     decimals?: number;
   };
+  /** Category color (CSS color) for the card icon (STYLE_GUIDE §2.4). */
   accent: string;
 }
 
 function SummaryCard({ card }: { card: Card }) {
   return (
-    <div className="rounded-xl bg-surface-800/40 border border-surface-700/40 p-2.5 flex flex-col gap-1 min-w-0">
-      <div className="flex items-center gap-1.5 text-xs text-surface-400 font-medium">
-        <span className={card.accent}>{card.icon}</span>
+    <div className="rounded-lg bg-surface-800/40 ring-1 ring-surface-700/40 p-2.5 flex flex-col gap-1 min-w-0">
+      <div className="flex items-center gap-1.5 text-xs text-surface-300 font-medium">
+        <span className="flex flex-shrink-0" style={{ color: card.accent }} aria-hidden>
+          {card.icon}
+        </span>
         <span className="truncate">{card.label}</span>
       </div>
       <div className="flex items-baseline gap-1.5 min-w-0">
-        <span className={cn("text-xl font-light tabular-nums truncate", card.accent)}>
+        <span className="text-xl font-light tabular-nums text-surface-50 truncate">
           {card.value}
         </span>
       </div>
       {card.sub && (
-        <div className="text-xs text-surface-500 truncate">{card.sub}</div>
+        <div className="text-xs text-surface-400 tabular-nums truncate">{card.sub}</div>
       )}
       {card.delta && (
         <DeltaChip
@@ -774,40 +842,45 @@ function SummaryCard({ card }: { card: Card }) {
   );
 }
 
-function buildSleepCard(c: Classified, s: Signals): Card | null {
+function buildSleepCard(_c: Classified, s: Signals): Card | null {
   if (s.sleepHours == null && s.sleepScore == null) return null;
   const main =
     s.sleepScore != null ? String(Math.round(s.sleepScore)) : formatHoursShort(s.sleepHours);
   const sub =
-    s.sleepScore != null
-      ? formatHoursShort(s.sleepHours)
-      : s.latestDate
-        ? formatDateLabel(s.latestDate)
-        : undefined;
+    s.sleepScore != null && s.sleepHours != null
+      ? `Score · ${formatHoursShort(s.sleepHours)} slept`
+      : s.sleepScore != null
+        ? "Sleep score"
+        : s.latestDate
+          ? formatDateLabel(s.latestDate)
+          : undefined;
   return {
     key: "sleep",
     icon: <Moon size={14} />,
     label: "Sleep",
     value: main,
     sub,
+    // Hours-vs-week whenever we have it (a score with no baseline rendered
+    // no delta at all).
     delta:
-      s.sleepScore != null
-        ? { current: s.sleepScore, baseline: null, decimals: 0, higherIsBetter: true }
-        : {
+      s.sleepHours != null && s.sleepHoursBaseline != null
+        ? {
             current: s.sleepHours,
             baseline: s.sleepHoursBaseline,
             unit: "h",
             decimals: 1,
             higherIsBetter: true,
-          },
-    accent: "text-indigo-400",
+          }
+        : undefined,
+    accent: HEALTH_COLORS.sleep,
   };
 }
 
 function buildRecoveryCard(_c: Classified, s: Signals): Card | null {
   if (s.readinessScore == null) return null;
   const subParts: string[] = [];
-  if (s.restingHR != null) subParts.push(`RHR ${Math.round(s.restingHR)}`);
+  if (s.restingHR != null) subParts.push(`RHR ${Math.round(s.restingHR)} bpm`);
+  else if (s.restingHRScore != null) subParts.push(`RHR score ${Math.round(s.restingHRScore)}`);
   if (s.hrvBalance != null) subParts.push(`HRV ${Math.round(s.hrvBalance)}`);
   return {
     key: "recovery",
@@ -821,7 +894,7 @@ function buildRecoveryCard(_c: Classified, s: Signals): Card | null {
       decimals: 0,
       higherIsBetter: true,
     },
-    accent: "text-emerald-400",
+    accent: HEALTH_COLORS.readiness,
   };
 }
 
@@ -843,7 +916,7 @@ function buildActivityCard(_c: Classified, s: Signals): Card | null {
       decimals: 0,
       higherIsBetter: true,
     },
-    accent: "text-rose-400",
+    accent: ACTIVITY_RING_COLORS.move,
   };
 }
 
@@ -853,7 +926,7 @@ function buildStepsCard(_c: Classified): Card | null {
 
 function buildBodyCard(_c: Classified, s: Signals): Card | null {
   if (s.weight == null && s.bmi == null) return null;
-  const value = s.weight != null ? `${s.weight.toFixed(1)} lb` : s.bmi!.toFixed(1);
+  const value = s.weight != null ? `${s.weight.toFixed(1)} ${s.weightUnit}` : s.bmi!.toFixed(1);
   const sub = s.bmi != null && s.weight != null ? `BMI ${s.bmi.toFixed(1)}` : undefined;
   return {
     key: "body",
@@ -866,12 +939,12 @@ function buildBodyCard(_c: Classified, s: Signals): Card | null {
         ? {
             current: s.weight,
             baseline: s.weight - s.weightWeekChange,
-            unit: "lb",
+            unit: s.weightUnit,
             decimals: 1,
             higherIsBetter: false,
           }
         : undefined,
-    accent: "text-blue-400",
+    accent: HEALTH_COLORS.body,
   };
 }
 
@@ -889,12 +962,16 @@ function buildWorkoutCard(c: Classified): Card | null {
     all.push({ date: w.date, title, detail: bits.join(" · ") });
   }
 
-  const hevyByWorkout = new Map<string, { date: string; title: string; sets: number; volume: number }>();
+  const hevyByWorkout = new Map<
+    string,
+    { date: string; title: string; sets: number; volume: number; unit: string }
+  >();
   for (const ss of c.hevySets) {
     const id = typeof ss.raw.workoutId === "string" ? ss.raw.workoutId : ss.date;
     const title = typeof ss.raw.workoutTitle === "string" ? ss.raw.workoutTitle : "Workout";
     const vol = num(ss.raw.volume) ?? 0;
-    const ex = hevyByWorkout.get(id) ?? { date: ss.date, title, sets: 0, volume: 0 };
+    const unit = typeof ss.raw.weightUnits === "string" ? ss.raw.weightUnits : "lbs";
+    const ex = hevyByWorkout.get(id) ?? { date: ss.date, title, sets: 0, volume: 0, unit };
     ex.sets += 1;
     ex.volume += vol;
     hevyByWorkout.set(id, ex);
@@ -903,7 +980,7 @@ function buildWorkoutCard(c: Classified): Card | null {
     all.push({
       date: w.date,
       title: w.title,
-      detail: `${w.sets} sets · ${Math.round(w.volume).toLocaleString()} vol`,
+      detail: `${w.sets} sets · ${Math.round(w.volume).toLocaleString()} ${w.unit}`,
     });
   }
 
@@ -926,7 +1003,7 @@ function buildWorkoutCard(c: Classified): Card | null {
     label: "Last workout",
     value: latest.title,
     sub: `${formatDateLabel(latest.date)}${latest.detail ? " · " + latest.detail : ""}`,
-    accent: "text-amber-600",
+    accent: HEALTH_COLORS.strength,
   };
 }
 
@@ -934,32 +1011,23 @@ function buildVitalsCard(_c: Classified): Card | null {
   return null;
 }
 
-function buildPRCard(c: Classified): Card | null {
+function buildPRCard(c: Classified, s: Signals): Card | null {
   if (c.hevySets.length === 0) return null;
-  const best = new Map<string, number>();
-  const sorted = [...c.hevySets].sort((a, b) => a.date.localeCompare(b.date));
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 30);
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
-  let recent = 0;
-  for (const r of sorted) {
+  const lifts = new Set<string>();
+  for (const r of c.hevySets) {
     const ex = typeof r.raw.exerciseTitle === "string" ? r.raw.exerciseTitle : null;
     const e1 = num(r.raw.estimated1RM);
-    if (!ex || e1 == null || e1 <= 0) continue;
-    const prev = best.get(ex);
-    if (prev == null || e1 > prev) {
-      if (prev != null && r.date >= cutoffStr) recent += 1;
-      best.set(ex, e1);
-    }
+    if (ex && e1 != null && e1 > 0) lifts.add(ex);
   }
-  if (best.size === 0) return null;
+  if (lifts.size === 0) return null;
   return {
     key: "prs",
     icon: <Trophy size={14} />,
-    label: "PRs (30d)",
-    value: String(recent),
-    sub: `${best.size} tracked lifts`,
-    accent: "text-yellow-600",
+    label: "1RM PRs (30d)",
+    value: String(s.prs30d),
+    sub: `${lifts.size} tracked lift${lifts.size === 1 ? "" : "s"}`,
+    // Trophy keeps its honorary amber (STYLE_GUIDE §6).
+    accent: "var(--color-warning-default)",
   };
 }
 

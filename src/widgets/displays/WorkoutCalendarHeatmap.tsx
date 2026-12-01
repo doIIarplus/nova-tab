@@ -1,17 +1,18 @@
 import { useMemo } from "react";
 import { CalendarDays } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { isoDay, alphaColor, computeWorkoutStreak } from "./hevy-shared.js";
+import { isoDay, alphaColor, computeWorkoutStreak, localDayKey, formatDate } from "./hevy-shared.js";
 import { useChartColors } from "./useChartColors.js";
 import { EmptyState } from "./EmptyState.js";
 
 /**
  * GitHub contributions-style workout heatmap. One cell per day, colored by
- * intensity. Columns are ISO weeks (Mon-first), rows are weekdays.
+ * intensity. Columns are weeks (Sun-first, like GitHub), rows are weekdays.
  *
  * Works with any dataset that has a `date` field. For the unified Apple
  * Health table, filters to `kind="workout"` so metric samples don't count.
- * For Hevy (no `kind` column) every row is passed through.
+ * For Hevy (no `kind` column) every row is passed through, de-duplicated by
+ * workout so sets mode counts sessions, not sets.
  *
  * Display options:
  * - `dateField`      (string) — default "date"
@@ -29,21 +30,28 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
   const byDay = useMemo(() => {
     const out = new Map<string, { count: number; intensity: number }>();
     if (!data || data.rows.length === 0) return out;
+    const seenWorkouts = new Set<string>();
     for (const row of data.rows) {
       // For the Apple Health unified table, only count workout rows.
       // Hevy and other sources without a `kind` column pass through.
       if (row.kind !== undefined && row.kind !== "workout") continue;
-      const raw = row[dateField] as string | undefined;
-      if (!raw) continue;
-      const day = raw.slice(0, 10);
+      // Local calendar day — `raw.slice(0, 10)` took the UTC date, so an
+      // evening session landed on tomorrow's cell.
+      const day = localDayKey(row[dateField]);
+      if (!day) continue;
       const intensityRaw = intensityField ? row[intensityField] : 1;
       const intensity = typeof intensityRaw === "number" ? intensityRaw : Number(intensityRaw) || 1;
+      // Hevy sets mode emits one row per SET; count each workout once
+      // (intensity still accumulates per row when an intensity field is set).
+      const wid = row.workoutId ?? (row.kind === undefined ? row.id : undefined);
+      const isNewWorkout = wid == null || wid === "" || !seenWorkouts.has(String(wid));
+      if (wid != null && wid !== "") seenWorkouts.add(String(wid));
       const existing = out.get(day);
       if (existing) {
-        existing.count += 1;
-        existing.intensity += intensity;
+        if (isNewWorkout) existing.count += 1;
+        existing.intensity += intensityField ? intensity : isNewWorkout ? 1 : 0;
       } else {
-        out.set(day, { count: 1, intensity });
+        out.set(day, { count: 1, intensity: intensityField ? intensity : 1 });
       }
     }
     return out;
@@ -110,8 +118,11 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
   );
   const cellGap = Math.max(1, Math.floor(cellSize / 5));
 
-  const totalWorkouts = [...byDay.values()].reduce((a, c) => a + c.count, 0);
-  const activeDays = byDay.size;
+  // Stats describe the visible range (they used to total the whole dataset,
+  // so "Workouts" disagreed with the grid right below it).
+  const visible = grid.columns.flat().filter((c) => c.count > 0);
+  const totalWorkouts = visible.reduce((a, c) => a + c.count, 0);
+  const activeDays = visible.length;
   const streak = computeWorkoutStreak(new Set(byDay.keys()));
 
   // Month labels: for each week column, if its first day's month differs from
@@ -138,10 +149,10 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
       {/* Stats bar */}
-      <div className="flex items-center justify-around flex-shrink-0">
+      <div className="flex items-center justify-around gap-3 flex-shrink-0">
         <Stat label="Workouts" value={totalWorkouts} />
         <Stat label="Active days" value={activeDays} />
-        <Stat label="Streak" value={streak} />
+        <Stat label="Day streak" value={streak} />
       </div>
 
       {/* Heatmap grid */}
@@ -199,7 +210,7 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
                           ? "inset 0 0 0 1px var(--color-surface-300)"
                           : undefined,
                       }}
-                      title={`${cell.day}${cell.count > 0 ? ` · ${cell.count} workout${cell.count > 1 ? "s" : ""}` : " · rest"}`}
+                      title={`${formatDate(cell.day)}${cell.count > 0 ? ` · ${cell.count} workout${cell.count > 1 ? "s" : ""}` : " · rest"}`}
                     />
                   );
                 })}
@@ -231,9 +242,11 @@ export function WorkoutCalendarHeatmap({ data, options, dimensions }: WidgetRend
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex items-baseline gap-1.5">
-      <span className="text-xl tabular-nums font-light text-surface-100 leading-none">{value}</span>
-      <span className="text-xs text-surface-300 font-medium">{label}</span>
+    <div className="flex items-baseline gap-1.5 min-w-0">
+      <span className="text-xl tabular-nums font-light text-surface-50 leading-none">
+        {value.toLocaleString()}
+      </span>
+      <span className="text-xs text-surface-300 font-medium truncate">{label}</span>
     </div>
   );
 }

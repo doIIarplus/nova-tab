@@ -5,6 +5,7 @@ import type {
   ValidationResult,
   StoredCredential,
 } from "@/core/types/connector.js";
+import { humanizeFetchError, errorFromException } from "@/core/fetch-error-copy.js";
 
 /**
  * Abstract base class for all connectors. Provides a default {@link validateConfig}
@@ -136,29 +137,19 @@ export abstract class BaseConnector implements DataConnector {
   ): Promise<FetchResult>;
 
   /**
-   * Validates that the connector's configuration and credentials are correct.
-   *
-   * The default implementation performs a trial `fetch()` and returns `{ valid: true }`
-   * if it succeeds, or `{ valid: false, error: "..." }` if it fails. Override this
-   * method if you want cheaper validation (e.g. checking required fields or testing
-   * an auth endpoint without fetching full data).
-   *
-   * Called when the user clicks "Save" in the connector settings panel.
-   *
-   * @param options - User-configured values to validate.
-   * @param credential - The credential to validate.
-   * @returns A {@link ValidationResult} indicating success or failure.
-   */
-  /**
    * Fetches a URL and parses the JSON body, translating HTTP failures into
    * the structured error shape connectors return. Never throws for HTTP
-   * errors — only for network/parse failures (which the caller's outer
-   * try/catch should map to NETWORK_ERROR).
+   * errors or unparseable bodies — only for network failures (which the
+   * caller's outer try/catch should map to NETWORK_ERROR).
    *
-   * - 401/403 → AUTH_EXPIRED
-   * - 429     → RATE_LIMITED, with `retryAfterMs` parsed from the
-   *             `Retry-After` header when present (seconds form)
-   * - other !ok → API_ERROR with the status line
+   * - 401        → AUTH_EXPIRED
+   * - 403        → classified from the body: Google-style quota/rate errors
+   *                → RATE_LIMITED, "API not enabled" → API_ERROR, otherwise
+   *                AUTH_EXPIRED (revoked token / missing scope)
+   * - 429        → RATE_LIMITED, with `retryAfterMs` parsed from the
+   *                `Retry-After` header when present (seconds or HTTP date)
+   * - other !ok  → API_ERROR with the status line
+   * - non-JSON   → API_ERROR "Unexpected response format"
    *
    * @returns `{ ok: true, json }` on success, else `{ ok: false, code,
    *   message, retryAfterMs? }` for the caller to wrap in its error result.
@@ -176,24 +167,59 @@ export abstract class BaseConnector implements DataConnector {
       }
   > {
     const res = await fetch(url, init);
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
+      return { ok: false, code: "AUTH_EXPIRED", message: `Authentication failed (HTTP ${res.status})` };
+    }
+    if (res.status === 403) {
+      // Google APIs use 403 for quota and "API not enabled" as well as for
+      // revoked access — only the last one should send the user to reconnect.
+      const body = await res.text().catch(() => "");
+      if (/rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED|quotaExceeded|RESOURCE_EXHAUSTED/i.test(body)) {
+        return {
+          ok: false,
+          code: "RATE_LIMITED",
+          message: "Rate limit exceeded",
+          retryAfterMs: parseRetryAfter(res) ?? 60_000,
+        };
+      }
+      if (/SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/i.test(body)) {
+        return { ok: false, code: "API_ERROR", message: "HTTP 403: API not enabled for this OAuth client" };
+      }
       return { ok: false, code: "AUTH_EXPIRED", message: `Authentication failed (HTTP ${res.status})` };
     }
     if (res.status === 429) {
-      const retryAfterSec = parseInt(res.headers.get("Retry-After") ?? "", 10);
+      const retryAfterMs = parseRetryAfter(res);
       return {
         ok: false,
         code: "RATE_LIMITED",
         message: "Rate limit exceeded",
-        ...(retryAfterSec > 0 ? { retryAfterMs: retryAfterSec * 1000 } : {}),
+        ...(retryAfterMs ? { retryAfterMs } : {}),
       };
     }
     if (!res.ok) {
       return { ok: false, code: "API_ERROR", message: `HTTP ${res.status}: ${res.statusText}` };
     }
-    return { ok: true, json: (await res.json()) as T };
+    try {
+      return { ok: true, json: (await res.json()) as T };
+    } catch {
+      return { ok: false, code: "API_ERROR", message: "Unexpected response format (invalid JSON)" };
+    }
   }
 
+  /**
+   * Validates that the connector's configuration and credentials are correct.
+   *
+   * The default implementation performs a trial `fetch()` and returns `{ valid: true }`
+   * if it succeeds, or `{ valid: false, error: "..." }` if it fails. Override this
+   * method if you want cheaper validation (e.g. checking required fields or testing
+   * an auth endpoint without fetching full data).
+   *
+   * Called when the user clicks "Save" in the connector settings panel.
+   *
+   * @param options - User-configured values to validate.
+   * @param credential - The credential to validate.
+   * @returns A {@link ValidationResult} indicating success or failure.
+   */
   async validateConfig(
     options: Record<string, unknown>,
     credential: StoredCredential,
@@ -202,12 +228,86 @@ export abstract class BaseConnector implements DataConnector {
       const result = await this.fetch(options, credential);
       return result.success
         ? { valid: true }
-        : { valid: false, error: result.error?.message ?? "Fetch failed" };
+        : { valid: false, error: humanizeFetchError(result.error, this.manifest).message };
     } catch (e) {
       return {
         valid: false,
-        error: e instanceof Error ? e.message : "Unknown error",
+        error: humanizeFetchError(errorFromException(e), this.manifest).message,
       };
     }
   }
+}
+
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into ms. */
+export function parseRetryAfter(res: Response): number | undefined {
+  const raw = res.headers.get("Retry-After");
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs > 0) return secs * 1000;
+  const at = Date.parse(raw);
+  if (!Number.isNaN(at)) {
+    const ms = at - Date.now();
+    return ms > 0 ? ms : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Map over items with at most `limit` promises in flight. Used for fan-out
+ * requests (Gmail message metadata, Drive downloads) so a large first sync
+ * doesn't fire hundreds of parallel requests and trip per-user rate limits.
+ * Results keep input order; the first rejection rejects the whole call.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]!, i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Read a numeric connector option that may arrive as a number, a numeric
+ * string (select/text inputs store strings) or be blank. Returns `fallback`
+ * for blank/invalid values and clamps into [min, max].
+ */
+export function intOption(value: unknown, fallback: number, min: number, max: number): number {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/** Format a Date as local `YYYY-MM-DD` (not UTC, which `toISOString` uses). */
+export function localIsoDay(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Parse a configured date option. Bare `YYYY-MM-DD` is read as local
+ * midnight (not UTC midnight, which lands on the previous day west of
+ * Greenwich); macro-resolved ISO datetimes parse normally. Returns null for
+ * blank or invalid input.
+ */
+export function parseDateOption(value: unknown): Date | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
 }

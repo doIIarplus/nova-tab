@@ -18,12 +18,24 @@ export async function resolveDerivedDataset(
   id: string,
   visited: Set<string> = new Set(),
 ): Promise<DataTable> {
-  // Cycle detection
+  // Cycle detection. `visited` is the current resolution *path*, not every
+  // dataset seen so far: a diamond (A uses B and C, both use D) is fine and
+  // must not be reported as a cycle, so the id is removed once resolved.
   if (visited.has(id)) {
     throw new Error(`Circular dependency detected: derived dataset "${id}" references itself`);
   }
   visited.add(id);
+  try {
+    return await resolveDerivedDatasetInner(id, visited);
+  } finally {
+    visited.delete(id);
+  }
+}
 
+async function resolveDerivedDatasetInner(
+  id: string,
+  visited: Set<string>,
+): Promise<DataTable> {
   const config = useDerivedDatasetStore.getState().getDataset(id);
   if (!config) {
     throw new Error(`Derived dataset "${id}" not found`);
@@ -56,7 +68,7 @@ export async function resolveDerivedDataset(
   const rows: NormalizedRecord[] = [];
   for (const table of sources.values()) {
     Object.assign(fields, table.fields);
-    rows.push(...table.rows);
+    for (const r of table.rows) rows.push(r);
   }
   return { fields, rows };
 }

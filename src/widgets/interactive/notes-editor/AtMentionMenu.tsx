@@ -35,6 +35,8 @@ export function getAtMentionItems(query: string): AtMentionItem[] {
 interface AtMentionMenuProps {
   items: AtMentionItem[];
   command: (item: AtMentionItem) => void;
+  /** Text typed after "@". */
+  query?: string;
 }
 
 export interface AtMentionMenuRef {
@@ -42,7 +44,7 @@ export interface AtMentionMenuRef {
 }
 
 export const AtMentionMenu = forwardRef<AtMentionMenuRef, AtMentionMenuProps>(
-  function AtMentionMenu({ items, command }, ref) {
+  function AtMentionMenu({ items, command, query = "" }, ref) {
     const [selectedIndex, setSelectedIndex] = useState(0);
 
     useEffect(() => {
@@ -59,6 +61,7 @@ export const AtMentionMenu = forwardRef<AtMentionMenuRef, AtMentionMenuProps>(
 
     useImperativeHandle(ref, () => ({
       onKeyDown: ({ event }: { event: KeyboardEvent }) => {
+        if (items.length === 0) return false;
         if (event.key === "ArrowUp") {
           setSelectedIndex((i) => (i + items.length - 1) % items.length);
           return true;
@@ -67,7 +70,10 @@ export const AtMentionMenu = forwardRef<AtMentionMenuRef, AtMentionMenuProps>(
           setSelectedIndex((i) => (i + 1) % items.length);
           return true;
         }
-        if (event.key === "Enter" || (event.key === " " && items.length > 0)) {
+        // Space completes only a fully typed keyword ("@today "), so "meet @ noon"
+        // or "@t" followed by a space stays plain text.
+        const exact = items[selectedIndex]?.title.toLowerCase() === query.toLowerCase();
+        if (event.key === "Enter" || (event.key === " " && exact)) {
           selectItem(selectedIndex);
           return true;
         }
@@ -78,12 +84,20 @@ export const AtMentionMenu = forwardRef<AtMentionMenuRef, AtMentionMenuProps>(
     if (items.length === 0) return null;
 
     return (
-      <div className="bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-1.5 min-w-[220px]">
+      <div
+        role="listbox"
+        aria-label="Insert"
+        className="bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-1.5 min-w-[220px]"
+      >
         {items.map((item, index) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
+              type="button"
+              role="option"
+              aria-selected={index === selectedIndex}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectItem(index)}
               className={cn(
                 "flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer",
@@ -104,7 +118,7 @@ export const AtMentionMenu = forwardRef<AtMentionMenuRef, AtMentionMenuProps>(
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate">{item.title}</p>
-                <p className="text-xs text-surface-600 truncate">
+                <p className="text-xs text-surface-500 truncate tabular-nums">
                   {item.description}
                 </p>
               </div>

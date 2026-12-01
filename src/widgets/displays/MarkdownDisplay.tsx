@@ -25,6 +25,25 @@ const ALIGN_MAP: Record<string, string> = {
   right: "text-right",
 };
 
+/**
+ * Per-element text colors. When the user picks a custom text color these are
+ * all dropped so the color actually reaches the text — previously every
+ * <p>/<li>/<h*> carried its own surface class and the option did nothing.
+ */
+interface Tone {
+  heading: string;
+  body: string;
+  strong: string;
+  muted: string;
+}
+const THEME_TONE: Tone = {
+  heading: "text-surface-100",
+  body: "text-surface-200",
+  strong: "text-surface-100",
+  muted: "text-surface-400",
+};
+const INHERIT_TONE: Tone = { heading: "", body: "", strong: "", muted: "opacity-75" };
+
 export function MarkdownDisplay({ data, options }: WidgetRenderProps) {
   const contentField = (options.contentField as string) ?? "responseText";
   const content = data?.rows[0]?.[contentField];
@@ -38,7 +57,7 @@ export function MarkdownDisplay({ data, options }: WidgetRenderProps) {
   const italic = Boolean(options.italic);
   const lineHeight = (options.lineHeight as string) ?? "relaxed";
 
-  if (!text) {
+  if (!text.trim()) {
     return (
       <EmptyState
         icon={FileText}
@@ -48,11 +67,14 @@ export function MarkdownDisplay({ data, options }: WidgetRenderProps) {
     );
   }
 
+  const tone = textColor ? INHERIT_TONE : THEME_TONE;
+
   return (
     <div className="h-full overflow-auto">
       <div
         className={cn(
-          "prose prose-invert max-w-none text-surface-200",
+          "max-w-none break-words",
+          !textColor && "text-surface-200",
           fontSize,
           textAlign,
           italic && "italic",
@@ -67,44 +89,58 @@ export function MarkdownDisplay({ data, options }: WidgetRenderProps) {
           fontWeight: fontWeight === "bold" ? 700 : fontWeight === "medium" ? 500 : fontWeight === "light" ? 300 : 400,
         }}
       >
-        {renderSimpleMarkdown(text)}
+        {renderSimpleMarkdown(text, tone)}
       </div>
     </div>
   );
 }
 
-function renderSimpleMarkdown(text: string) {
-  const lines = text.split("\n");
+// ─── Tiny markdown renderer ─────────────────────────────────
+// Everything is emitted as React elements (never innerHTML), so arbitrary
+// connector text cannot inject markup. Link hrefs are allow-listed to
+// http(s)/mailto so `[x](javascript:…)` renders as plain text.
+
+function renderSimpleMarkdown(text: string, tone: Tone) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const elements: React.ReactNode[] = [];
   let listItems: string[] = [];
+  let listOrdered = false;
   let inCodeBlock = false;
   let codeContent = "";
 
   const flushList = () => {
-    if (listItems.length > 0) {
-      elements.push(
-        <ul key={`ul-${elements.length}`} className="list-disc list-inside space-y-0.5 mb-2">
-          {listItems.map((item, i) => (
-            <li key={i} className="text-surface-300">{formatInline(item)}</li>
-          ))}
-        </ul>,
-      );
-      listItems = [];
-    }
+    if (listItems.length === 0) return;
+    const ListTag = listOrdered ? "ol" : "ul";
+    elements.push(
+      <ListTag
+        key={`list-${elements.length}`}
+        className={cn(listOrdered ? "list-decimal" : "list-disc", "pl-5 space-y-0.5 mb-2")}
+      >
+        {listItems.map((item, i) => (
+          <li key={i} className={tone.body}>{formatInline(item, tone)}</li>
+        ))}
+      </ListTag>,
+    );
+    listItems = [];
+  };
+
+  const flushCode = () => {
+    elements.push(
+      <pre
+        key={`code-${elements.length}`}
+        className="bg-surface-800 rounded-lg p-2 text-xs font-mono text-surface-200 overflow-x-auto mb-2 whitespace-pre"
+        style={{ fontStyle: "normal" }}
+      >
+        <code>{codeContent}</code>
+      </pre>,
+    );
+    codeContent = "";
   };
 
   for (const line of lines) {
-    if (line.startsWith("```")) {
+    if (line.trimStart().startsWith("```")) {
       if (inCodeBlock) {
-        elements.push(
-          <pre
-            key={`code-${elements.length}`}
-            className="bg-surface-800 rounded-lg p-2 text-xs text-surface-300 overflow-x-auto mb-2"
-          >
-            <code>{codeContent}</code>
-          </pre>,
-        );
-        codeContent = "";
+        flushCode();
         inCodeBlock = false;
       } else {
         flushList();
@@ -118,40 +154,89 @@ function renderSimpleMarkdown(text: string) {
       continue;
     }
 
-    if (line.startsWith("# ")) {
-      flushList();
-      elements.push(<h1 key={elements.length} className="text-lg font-semibold text-surface-100 mb-1">{formatInline(line.slice(2))}</h1>);
-    } else if (line.startsWith("## ")) {
-      flushList();
-      elements.push(<h2 key={elements.length} className="text-base font-semibold text-surface-100 mb-1">{formatInline(line.slice(3))}</h2>);
-    } else if (line.startsWith("### ")) {
-      flushList();
-      elements.push(<h3 key={elements.length} className="text-sm font-semibold text-surface-100 mb-1">{formatInline(line.slice(4))}</h3>);
-    } else if (line.match(/^[-*] /)) {
-      listItems.push(line.slice(2));
-    } else if (line.match(/^\d+\. /)) {
-      listItems.push(line.replace(/^\d+\. /, ""));
-    } else if (line.trim() === "") {
-      flushList();
-      elements.push(<div key={elements.length} className="h-2" />);
+    const trimmed = line.trimStart();
+    const bullet = /^[-*+] (.*)$/.exec(trimmed);
+    const numbered = /^\d+[.)] (.*)$/.exec(trimmed);
+
+    if (bullet || numbered) {
+      const ordered = Boolean(numbered);
+      if (listItems.length > 0 && ordered !== listOrdered) flushList();
+      listOrdered = ordered;
+      listItems.push((bullet ?? numbered)![1]!);
+      continue;
+    }
+
+    flushList();
+    const key = `b-${elements.length}`;
+    const heading = /^(#{1,6}) (.*)$/.exec(trimmed);
+    if (heading) {
+      const level = heading[1]!.length;
+      const body = formatInline(heading[2]!, tone);
+      if (level === 1) elements.push(<h1 key={key} className={cn("text-lg font-semibold mb-1", tone.heading)}>{body}</h1>);
+      else if (level === 2) elements.push(<h2 key={key} className={cn("text-base font-semibold mb-1", tone.heading)}>{body}</h2>);
+      else elements.push(<h3 key={key} className={cn("text-sm font-semibold mb-1", tone.heading)}>{body}</h3>);
+    } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      elements.push(<hr key={key} className="border-surface-800 my-2" />);
+    } else if (trimmed.startsWith(">")) {
+      elements.push(
+        <blockquote key={key} className={cn("border-l-2 border-surface-700 pl-3 mb-1", tone.muted)}>
+          {formatInline(trimmed.replace(/^>\s?/, ""), tone)}
+        </blockquote>,
+      );
+    } else if (trimmed === "") {
+      elements.push(<div key={key} className="h-2" />);
     } else {
-      flushList();
-      elements.push(<p key={elements.length} className="text-surface-300 mb-1">{formatInline(line)}</p>);
+      elements.push(<p key={key} className={cn("mb-1", tone.body)}>{formatInline(line, tone)}</p>);
     }
   }
   flushList();
+  // An unterminated ``` block used to silently swallow the rest of the text.
+  if (inCodeBlock && codeContent) flushCode();
 
   return <>{elements}</>;
 }
 
-function formatInline(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+function safeHref(url: string): string | null {
+  const u = url.trim();
+  return /^(https?:\/\/|mailto:)/i.test(u) ? u : null;
+}
+
+// `_italic_` only at word boundaries so snake_case identifiers survive.
+const INLINE_RE =
+  /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w))/g;
+
+function formatInline(text: string, tone: Tone): React.ReactNode {
+  const parts = text.split(INLINE_RE);
   return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i} className="font-semibold text-surface-100">{part.slice(2, -2)}</strong>;
+    if (!part) return null;
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i} className={cn("font-semibold", tone.strong)}>{part.slice(2, -2)}</strong>;
     }
-    if (part.startsWith("`") && part.endsWith("`")) {
-      return <code key={i} className="bg-surface-800 px-1 rounded text-xs text-accent-400">{part.slice(1, -1)}</code>;
+    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={i} className="bg-surface-800 px-1 rounded-md font-mono text-accent-400">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
+    if (link) {
+      const href = safeHref(link[2]!);
+      if (!href) return link[1];
+      return (
+        <a
+          key={i}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-accent-400 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40 rounded-md"
+        >
+          {link[1]}
+        </a>
+      );
+    }
+    if (part.length > 2 && ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_")))) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
     }
     return part;
   });

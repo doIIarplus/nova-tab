@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Lock, KeyRound, ShieldCheck, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { buttonClass } from "@/components/ui/button-styles.js";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import { getPageLockConfig, setPageLockConfig } from "@/core/auth/page-lock-store.js";
 import { sha256 } from "@/core/auth/page-lock-crypto.js";
@@ -32,20 +33,36 @@ export function PageUnlockModal({
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
   const [config, setConfig] = useState<PageLockConfig | null>(null);
+  const [configMissing, setConfigMissing] = useState(false);
+  const [checking, setChecking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const unlock = usePageSecurityStore((s) => s.unlock);
   const setCurrentPage = usePageStore((s) => s.setCurrentPage);
 
   useEffect(() => {
-    getPageLockConfig(pageId).then(setConfig);
+    let cancelled = false;
+    getPageLockConfig(pageId)
+      .then((c) => {
+        if (cancelled) return;
+        setConfig(c);
+        setConfigMissing(c === null);
+      })
+      .catch(() => {
+        if (!cancelled) setConfigMissing(true);
+      });
+    return () => { cancelled = true; };
   }, [pageId]);
 
+  // Refocus after switching modes and after the cooldown re-enables the
+  // input (disabling it drops focus to <body>).
   useEffect(() => {
-    if (inputRef.current) inputRef.current.focus();
-  }, [showRecovery]);
+    if (!cooldown) inputRef.current?.focus();
+  }, [showRecovery, cooldown]);
 
   const triggerError = (msg: string) => {
     setError(msg);
+    // Select the wrong entry so the next attempt just overwrites it.
+    requestAnimationFrame(() => inputRef.current?.select());
     setShake(true);
     setTimeout(() => setShake(false), 500);
     setAttempts((a) => {
@@ -59,8 +76,16 @@ export function PageUnlockModal({
   };
 
   const handleSubmit = async () => {
-    if (!config || cooldown) return;
+    if (!config || cooldown || checking) return;
+    setChecking(true);
+    try {
+      await verify(config);
+    } finally {
+      setChecking(false);
+    }
+  };
 
+  const verify = async (config: PageLockConfig) => {
     if (showRecovery) {
       const hash = await sha256(recoveryCode.toUpperCase());
       const idx = config.recoveryCodes?.findIndex((h) => h === hash) ?? -1;
@@ -88,7 +113,7 @@ export function PageUnlockModal({
       triggerError("Incorrect PIN");
     } else {
       if (!config.totpSecret) {
-        triggerError("TOTP not configured");
+        triggerError("This lock's authenticator setup is incomplete — use a recovery code");
         return;
       }
       const totp = new OTPAuth.TOTP({
@@ -118,26 +143,38 @@ export function PageUnlockModal({
       : "6-digit code";
 
   return (
-    <DialogOverlay onClose={onClose} label="Unlock page" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
+    <DialogOverlay onClose={onClose} label={`Unlock ${pageName}`} className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cn(
-          "relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl p-6 w-full max-w-xs mx-4 transition-transform",
+          "relative bg-surface-900 ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60 p-6 w-full max-w-xs mx-4 transition-transform",
           shake && "animate-[shake_0.5s_ease-in-out]",
         )}
       >
         {/* Header */}
         <div className="flex flex-col items-center gap-3 mb-6">
-          <div className="w-12 h-12 rounded-full bg-surface-800 border border-surface-700/50 flex items-center justify-center">
-            <Lock size={20} className="text-surface-400" />
+          <div className="w-12 h-12 rounded-full bg-surface-800 ring-1 ring-surface-700/50 flex items-center justify-center">
+            <Lock size={20} className="text-surface-300" aria-hidden />
           </div>
           <div className="text-center">
-            <h3 className="text-base font-medium text-surface-100">{pageName}</h3>
-            <p className="text-xs text-surface-500 mt-1">
-              {lockType === "pin" ? "Enter your PIN to unlock" : "Enter code from your authenticator app"}
+            <h3 className="text-lg font-semibold text-surface-50">{pageName}</h3>
+            <p className="text-sm text-surface-400 mt-1">
+              {showRecovery
+                ? "Enter one of your recovery codes."
+                : lockType === "pin"
+                  ? "Enter your PIN to unlock."
+                  : "Enter the code from your authenticator app."}
             </p>
           </div>
         </div>
+
+        {configMissing && (
+          <p role="alert" className="mb-3 text-sm text-warning-default text-center">
+            This page's lock settings aren't stored in this browser profile, so it
+            can't be unlocked here. If it was locked on another device, its
+            widgets live there too.
+          </p>
+        )}
 
         {/* Input */}
         <div className="space-y-3">
@@ -156,22 +193,23 @@ export function PageUnlockModal({
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") handleSubmit();
-              if (e.key === "Escape") onClose();
             }}
+            aria-label={showRecovery ? "Recovery code" : lockType === "pin" ? "PIN" : "Authenticator code"}
+            aria-invalid={!!error}
             placeholder={placeholder}
             disabled={cooldown}
             className={cn(
               "w-full px-4 py-3 rounded-xl bg-surface-800 border text-center text-lg tracking-[0.3em] font-mono",
-              "text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm",
+              "text-surface-100 placeholder:text-surface-500 placeholder:tracking-normal placeholder:text-sm",
               "focus:outline-none focus:ring-2 focus:ring-accent-500/50 transition-colors",
-              error ? "border-red-500/50" : "border-surface-700/50",
+              error ? "border-danger-default/60" : "border-surface-700/50",
               cooldown && "opacity-50 cursor-not-allowed",
             )}
             autoComplete="off"
           />
 
           {error && (
-            <div className="flex items-center gap-1.5 text-xs text-red-400">
+            <div role="alert" className="flex items-center gap-1.5 text-xs text-danger-default">
               <AlertCircle size={12} />
               <span>{error}</span>
             </div>
@@ -179,14 +217,10 @@ export function PageUnlockModal({
 
           <button
             onClick={handleSubmit}
-            disabled={cooldown || (showRecovery ? !recoveryCode : !code)}
-            className={cn(
-              "w-full py-2.5 rounded-xl text-sm font-medium transition-colors",
-              "bg-accent-500/20 text-accent-400 hover:bg-accent-500/30",
-              "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
-            )}
+            disabled={!config || checking || cooldown || (showRecovery ? !recoveryCode : !code)}
+            className={buttonClass("primary", "md", "w-full")}
           >
-            {cooldown ? "Please wait..." : "Unlock"}
+            {cooldown ? "Too many attempts — wait a moment" : checking ? "Checking…" : "Unlock"}
           </button>
         </div>
 
@@ -199,7 +233,7 @@ export function PageUnlockModal({
               setRecoveryCode("");
               setError("");
             }}
-            className="w-full mt-3 text-xs text-surface-500 hover:text-surface-300 transition-colors cursor-pointer"
+            className="w-full mt-3 py-1 rounded-md text-xs text-surface-400 hover:text-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
           >
             {showRecovery ? (
               <span className="flex items-center justify-center gap-1">

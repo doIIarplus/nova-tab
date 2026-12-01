@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { syncStorage } from "@/core/storage/chrome-storage.js";
+import { persistSyncStorage } from "./persist-storage.js";
 import type { DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformPipeline } from "@/core/types/transform.js";
 
@@ -59,7 +59,7 @@ export const useDerivedDatasetStore = create<DerivedDatasetStore>()(
     }),
     {
       name: "nova-tab-derived-datasets",
-      storage: syncStorage,
+      storage: persistSyncStorage,
     },
   ),
 );

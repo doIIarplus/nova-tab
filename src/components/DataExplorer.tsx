@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { DialogOverlay } from "@/components/ui/DialogOverlay.js";
 import {
   Database, X, RefreshCw, ChevronRight, AlertCircle, CheckCircle2,
@@ -32,12 +32,12 @@ interface ConnectorData {
 type PreviewTab = "raw" | "table" | "list" | "bar" | "line" | "pie" | "calendar" | "timeline";
 
 const previewTabs: { id: PreviewTab; label: string; icon: React.ReactNode }[] = [
-  { id: "raw", label: "Raw Data", icon: <Code size={14} /> },
+  { id: "raw", label: "Raw data", icon: <Code size={14} /> },
   { id: "table", label: "Table", icon: <Table size={14} /> },
   { id: "list", label: "List", icon: <List size={14} /> },
-  { id: "bar", label: "Bar Chart", icon: <BarChart3 size={14} /> },
-  { id: "line", label: "Line Chart", icon: <LineChart size={14} /> },
-  { id: "pie", label: "Pie Chart", icon: <PieChart size={14} /> },
+  { id: "bar", label: "Bar chart", icon: <BarChart3 size={14} /> },
+  { id: "line", label: "Line chart", icon: <LineChart size={14} /> },
+  { id: "pie", label: "Pie chart", icon: <PieChart size={14} /> },
   { id: "calendar", label: "Calendar", icon: <Calendar size={14} /> },
   { id: "timeline", label: "Timeline", icon: <AlignLeft size={14} /> },
 ];
@@ -60,18 +60,27 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
   const [connectorData, setConnectorData] = useState<Map<string, ConnectorData>>(new Map());
   const [previewTab, setPreviewTab] = useState<PreviewTab>("raw");
 
+  const loadIdRef = useRef(0);
   const loadAllData = useCallback(async () => {
-    const newMap = new Map<string, ConnectorData>();
-    for (const inst of instances) {
-      newMap.set(inst.instanceId, { instance: inst, entry: null, loading: true });
-    }
-    setConnectorData(new Map(newMap));
+    // Overlapping loads (storage changes arrive in bursts) must not let an
+    // older read land last.
+    const loadId = ++loadIdRef.current;
+    // Keep showing what we had while reloading instead of flashing spinners.
+    setConnectorData((prev) => {
+      const next = new Map<string, ConnectorData>();
+      for (const inst of instances) {
+        const old = prev.get(inst.instanceId);
+        next.set(inst.instanceId, { instance: inst, entry: old?.entry ?? null, loading: !old });
+      }
+      return next;
+    });
 
+    const newMap = new Map<string, ConnectorData>();
     for (const inst of instances) {
       const entry = await getStoredData(inst.instanceId);
       newMap.set(inst.instanceId, { instance: inst, entry, loading: false });
     }
-    setConnectorData(new Map(newMap));
+    if (loadId === loadIdRef.current) setConnectorData(newMap);
   }, [instances]);
 
   useEffect(() => {
@@ -105,37 +114,35 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  // Auto-select first connector
+  // Auto-select the first connector, and move off one that was removed.
   useEffect(() => {
-    if (!selected && instances.length > 0) {
-      setSelected(instances[0]!.instanceId);
-    }
+    if (selected && instances.some((i) => i.instanceId === selected)) return;
+    setSelected(instances[0]?.instanceId ?? null);
   }, [instances, selected]);
 
   return (
-    <DialogOverlay onClose={onClose} label="Data Explorer" className="fixed inset-0 z-[200] flex">
+    <DialogOverlay onClose={onClose} label="Data explorer" className="fixed inset-0 z-[200] flex">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative m-4 flex flex-1 bg-surface-950 border border-surface-700/50 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative m-4 flex flex-1 bg-surface-950 ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60 overflow-hidden">
         {/* Sidebar */}
         <div className="w-[280px] border-r border-surface-800/50 flex flex-col">
           <div className="flex items-center justify-between px-4 py-3 border-b border-surface-800/50">
             <div className="flex items-center gap-2">
               <Database size={16} className="text-accent-400" />
-              <h2 className="text-sm font-medium text-surface-200">Data Explorer</h2>
+              <h2 className="text-sm font-semibold text-surface-200">Data explorer</h2>
             </div>
-            <button onClick={onClose} className="text-surface-500 hover:text-surface-300">
-              <X size={16} />
+            <button onClick={onClose} aria-label="Close data explorer" className="w-8 h-8 flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-200 hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40">
+              <X size={20} />
             </button>
           </div>
 
           <div className="flex-1 overflow-auto p-2 space-y-1">
             {instances.length === 0 && (
-              <p className="text-xs text-surface-500 px-2 py-8 text-center">
-                No data sources configured.
-                <br />
-                Add one from the toolbar.
-              </p>
+              <div className="px-2 py-8 text-center">
+                <p className="text-sm font-medium text-surface-300">No data sources yet</p>
+                <p className="text-xs text-surface-500 mt-1">Add one from Data in the menu.</p>
+              </div>
             )}
             {instances.map((inst) => {
               const cd = connectorData.get(inst.instanceId);
@@ -167,15 +174,15 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
                       {cd?.loading ? (
                         <Loader2 size={12} className="text-surface-500 animate-spin" />
                       ) : hasError ? (
-                        <AlertCircle size={12} className="text-red-400" />
+                        <AlertCircle size={12} className="text-danger-default" aria-label="Last fetch failed" />
                       ) : hasData ? (
-                        <CheckCircle2 size={12} className="text-green-400" />
+                        <CheckCircle2 size={12} className="text-success-default" aria-label="Has data" />
                       ) : (
-                        <Clock size={12} className="text-surface-600" />
+                        <Clock size={12} className="text-surface-500" aria-label="Not fetched yet" />
                       )}
                       {hasData && (
-                        <span className="text-xs text-surface-600">
-                          {cd?.entry?.dataset.records.length} rows
+                        <span className="text-xs text-surface-500 tabular-nums">
+                          {(cd?.entry?.dataset.records.length ?? 0).toLocaleString()} rows
                         </span>
                       )}
                     </div>
@@ -201,7 +208,7 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
                     key={tab.id}
                     onClick={() => setPreviewTab(tab.id)}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors shrink-0",
+                      "flex items-center gap-1.5 px-3 h-9 text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/40",
                       previewTab === tab.id
                         ? "text-accent-400 border-b-2 border-accent-400"
                         : "text-surface-500 hover:text-surface-300",
@@ -218,13 +225,13 @@ export function DataExplorer({ onClose }: { onClose: () => void }) {
                 {previewTab === "raw" ? (
                   <RawDataView entry={selectedData.entry} />
                 ) : (
-                  <WidgetPreview tab={previewTab} data={selectedTable} fields={Object.keys(selectedTable?.fields ?? {})} />
+                  <WidgetPreview key={selected ?? ""} tab={previewTab} data={selectedTable} fields={Object.keys(selectedTable?.fields ?? {})} />
                 )}
               </div>
             </>
           ) : (
             <div className="flex-1 flex items-center justify-center text-surface-500 text-sm">
-              {instances.length > 0 ? "Select a data source" : "No data sources configured"}
+              {instances.length > 0 ? "Select a data source" : "Add a data source to explore its data"}
             </div>
           )}
         </div>
@@ -239,6 +246,15 @@ function ConnectorHeader({ data, onRefresh }: { data: ConnectorData; onRefresh: 
   const manifest = connectorRegistry.getConnector(data.instance.typeId)?.manifest;
   const entry = data.entry;
   const hasError = entry?.status === "error";
+  const [refreshing, setRefreshing] = useState(false);
+  // Stop spinning when new data lands (fetchedAt changes) or after 30s.
+  const fetchedAt = entry?.fetchedAt;
+  useEffect(() => { setRefreshing(false); }, [fetchedAt]);
+  useEffect(() => {
+    if (!refreshing) return;
+    const t = setTimeout(() => setRefreshing(false), 30_000);
+    return () => clearTimeout(t);
+  }, [refreshing]);
 
   return (
     <div className="px-5 py-4 border-b border-surface-800/50">
@@ -250,37 +266,46 @@ function ConnectorHeader({ data, onRefresh }: { data: ConnectorData; onRefresh: 
           </p>
         </div>
         <button
-          onClick={onRefresh}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-surface-300 hover:text-surface-100 bg-surface-800 hover:bg-surface-700 rounded-lg transition-colors"
+          onClick={() => { setRefreshing(true); onRefresh(); }}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 px-3 h-8 text-xs font-medium text-surface-200 hover:text-surface-50 bg-surface-800 hover:bg-surface-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
         >
-          <RefreshCw size={12} />
-          Refresh
+          <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
+          {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
 
       {/* Status chips */}
       <div className="flex items-center gap-2 flex-wrap">
         <StatusChip
-          color={hasError ? "red" : entry ? "green" : "gray"}
-          label={hasError ? "Error" : entry ? "Connected" : "No data"}
+          color={hasError ? "danger" : entry ? "success" : "neutral"}
+          label={hasError ? "Last fetch failed" : entry ? "Connected" : "No data yet"}
         />
         {entry && (
           <>
-            <StatusChip color="blue" label={`${entry.dataset.records.length} records`} />
-            <StatusChip color="gray" label={`${Object.keys(entry.dataset.fields).length} fields`} />
+            <StatusChip color="info" label={`${entry.dataset.records.length.toLocaleString()} records`} />
+            <StatusChip color="neutral" label={`${Object.keys(entry.dataset.fields).length} fields`} />
             <StatusChip
-              color="gray"
-              label={`Fetched ${new Date(entry.fetchedAt).toLocaleTimeString()}`}
+              color="neutral"
+              label={`Fetched ${new Date(entry.fetchedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}
             />
           </>
         )}
-        {hasError && entry?.lastError && (
-          <StatusChip color="red" label={entry.lastError.message} />
-        )}
-        {entry && entry.consecutiveErrors > 0 && (
-          <StatusChip color="orange" label={`${entry.consecutiveErrors} consecutive errors`} />
+        {entry && entry.consecutiveErrors > 1 && (
+          <StatusChip color="warning" label={`Failed ${entry.consecutiveErrors} times in a row`} />
         )}
       </div>
+      {hasError && entry?.lastError && (
+        <div role="alert" className="mt-2 px-3 py-2 rounded-lg bg-danger-muted ring-1 ring-danger-subtle text-xs">
+          <p className="text-danger-default">{entry.lastError.message}</p>
+          {entry.lastError.detail && entry.lastError.detail !== entry.lastError.message && (
+            <details className="mt-1">
+              <summary className="cursor-pointer select-none text-surface-400 hover:text-surface-200 w-fit">Details</summary>
+              <p className="mt-1 font-mono text-surface-300 break-all">{entry.lastError.detail}</p>
+            </details>
+          )}
+        </div>
+      )}
 
       {/* Schema */}
       {entry && Object.keys(entry.dataset.fields).length > 0 && (
@@ -291,7 +316,7 @@ function ConnectorHeader({ data, onRefresh }: { data: ConnectorData; onRefresh: 
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-800/80 text-xs"
             >
               <span className="text-accent-400 font-mono">{key}</span>
-              <span className="text-surface-600">{desc.type}</span>
+              <span className="text-surface-500">{desc.type}</span>
             </span>
           ))}
         </div>
@@ -300,16 +325,16 @@ function ConnectorHeader({ data, onRefresh }: { data: ConnectorData; onRefresh: 
   );
 }
 
-function StatusChip({ color, label }: { color: "green" | "red" | "blue" | "gray" | "orange"; label: string }) {
+function StatusChip({ color, label }: { color: "success" | "danger" | "info" | "neutral" | "warning"; label: string }) {
   const styles = {
-    green: "bg-green-500/10 text-green-400 border-green-500/20",
-    red: "bg-red-500/10 text-red-400 border-red-500/20",
-    blue: "bg-blue-500/10 text-blue-400 border-blue-500/20",
-    orange: "bg-orange-500/10 text-orange-400 border-orange-500/20",
-    gray: "bg-surface-800/50 text-surface-400 border-surface-700/30",
+    success: "bg-success-muted text-success-default ring-success-subtle",
+    danger: "bg-danger-muted text-danger-default ring-danger-subtle",
+    info: "bg-info-muted text-info-default ring-info-subtle",
+    warning: "bg-warning-muted text-warning-default ring-warning-subtle",
+    neutral: "bg-surface-800/50 text-surface-300 ring-surface-700/30",
   };
   return (
-    <span className={cn("text-xs px-2 py-0.5 rounded-full border", styles[color])}>
+    <span className={cn("text-xs px-2 py-0.5 rounded-full ring-1 tabular-nums", styles[color])}>
       {label}
     </span>
   );
@@ -323,9 +348,9 @@ function RawDataView({ entry }: { entry: StoredDataEntry | null }) {
   if (!entry || entry.dataset.records.length === 0) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-surface-500 text-sm gap-2">
-        <Database size={20} className="text-surface-700" />
-        <p>No data fetched yet</p>
-        <p className="text-xs text-surface-600">Click Refresh to fetch data from this source</p>
+        <Database size={20} className="text-surface-500" />
+        <p className="font-medium text-surface-300">No data fetched yet</p>
+        <p className="text-xs text-surface-500">Select Refresh to fetch data from this source.</p>
       </div>
     );
   }
@@ -375,11 +400,11 @@ function RawTable({ entry }: { entry: StoredDataEntry }) {
       <table className="w-full text-xs font-mono">
         <thead className="sticky top-0 bg-surface-950/95 backdrop-blur-sm">
           <tr>
-            <th className="text-left px-3 py-2 text-surface-500 font-medium border-b border-surface-800 w-8">#</th>
+            <th className="text-left px-3 py-2 text-surface-400 font-medium border-b border-surface-800 w-8">#</th>
             {fields.map(([key, desc]) => (
               <th key={key} className="text-left px-3 py-2 border-b border-surface-800">
                 <span className="text-accent-400">{key}</span>
-                <span className="text-surface-600 ml-1 font-normal">({desc.type})</span>
+                <span className="text-surface-500 ml-1 font-normal">({desc.type})</span>
               </th>
             ))}
           </tr>
@@ -387,7 +412,7 @@ function RawTable({ entry }: { entry: StoredDataEntry }) {
         <tbody>
           {records.map((record, i) => (
             <tr key={i} className="hover:bg-surface-800/30 transition-colors">
-              <td className="px-3 py-1.5 text-surface-600 border-b border-surface-800/20">{i + 1}</td>
+              <td className="px-3 py-1.5 text-surface-500 border-b border-surface-800/20 tabular-nums">{i + 1}</td>
               {fields.map(([key]) => (
                 <td key={key} className="px-3 py-1.5 text-surface-300 border-b border-surface-800/20 max-w-[300px] truncate">
                   {formatRawValue(record[key])}
@@ -463,14 +488,15 @@ function WidgetPreview({
       {/* Field config sidebar */}
       {configurableFields.length > 0 && (
         <div className="w-[200px] border-l border-surface-800/30 p-3 overflow-auto">
-          <p className="text-xs uppercase tracking-wider text-surface-500 mb-2">Field Mapping</p>
+          <p className="text-xs font-medium text-surface-300 mb-2">Field mapping</p>
           {configurableFields.map((cfg) => (
             <div key={cfg.key} className="mb-2">
-              <label className="text-xs text-surface-500 mb-0.5 block">{cfg.label}</label>
+              <label className="text-xs text-surface-400 mb-0.5 block">{cfg.label}</label>
               <select
                 value={fieldConfig[cfg.key] ?? cfg.default}
                 onChange={(e) => setFieldConfig((prev) => ({ ...prev, [cfg.key]: e.target.value }))}
-                className="w-full bg-surface-800 border border-surface-700 rounded-md px-2 py-1 text-xs text-surface-300"
+                aria-label={cfg.label}
+                className="w-full bg-surface-800 border border-surface-700 rounded-md px-2 h-8 text-xs text-surface-100 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
               >
                 {cfg.options.map((f) => (
                   <option key={f} value={f}>{f}</option>
@@ -503,19 +529,19 @@ function getConfigurableFields(
       return [];
     case "list":
       return [
-        { key: "titleField", label: "Title Field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
+        { key: "titleField", label: "Title field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
         { key: "subtitleField", label: "Subtitle", options: ["", ...fields], default: stringFields[1] ?? "" },
-        { key: "rightField", label: "Right Value", options: ["", ...fields], default: numericFields[0] ?? dateFields[0] ?? "" },
+        { key: "rightField", label: "Right value", options: ["", ...fields], default: numericFields[0] ?? dateFields[0] ?? "" },
       ];
     case "bar":
       return [
-        { key: "xField", label: "X Axis", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
-        { key: "yField", label: "Y Axis", options: numericFields.length > 0 ? numericFields : fields, default: numericFields[0] ?? fields[1] ?? "" },
+        { key: "xField", label: "X axis", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
+        { key: "yField", label: "Y axis", options: numericFields.length > 0 ? numericFields : fields, default: numericFields[0] ?? fields[1] ?? "" },
       ];
     case "line":
       return [
-        { key: "xField", label: "X Axis", options: fields, default: dateFields[0] ?? fields[0] ?? "" },
-        { key: "yField", label: "Y Axis", options: numericFields.length > 0 ? numericFields : fields, default: numericFields[0] ?? fields[1] ?? "" },
+        { key: "xField", label: "X axis", options: fields, default: dateFields[0] ?? fields[0] ?? "" },
+        { key: "yField", label: "Y axis", options: numericFields.length > 0 ? numericFields : fields, default: numericFields[0] ?? fields[1] ?? "" },
       ];
     case "pie":
       return [
@@ -524,13 +550,13 @@ function getConfigurableFields(
       ];
     case "calendar":
       return [
-        { key: "dateField", label: "Date Field", options: dateFields.length > 0 ? dateFields : fields, default: dateFields[0] ?? fields[0] ?? "" },
-        { key: "titleField", label: "Title Field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
+        { key: "dateField", label: "Date field", options: dateFields.length > 0 ? dateFields : fields, default: dateFields[0] ?? fields[0] ?? "" },
+        { key: "titleField", label: "Title field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
       ];
     case "timeline":
       return [
-        { key: "startField", label: "Date Field", options: dateFields.length > 0 ? dateFields : fields, default: dateFields[0] ?? fields[0] ?? "" },
-        { key: "titleField", label: "Title Field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
+        { key: "startField", label: "Date field", options: dateFields.length > 0 ? dateFields : fields, default: dateFields[0] ?? fields[0] ?? "" },
+        { key: "titleField", label: "Title field", options: fields, default: stringFields[0] ?? fields[0] ?? "" },
         { key: "categoryField", label: "Category", options: ["", ...fields], default: "" },
       ];
     default:
@@ -559,13 +585,11 @@ function buildOptions(
       return {
         xField: fieldConfig.xField ?? stringFields[0] ?? fields[0],
         yField: fieldConfig.yField ?? numericFields[0] ?? fields[1],
-        color: "#6366f1",
       };
     case "line":
       return {
         xField: fieldConfig.xField ?? dateFields[0] ?? fields[0],
         yFields: [fieldConfig.yField ?? numericFields[0] ?? fields[1]],
-        colors: ["#6366f1"],
       };
     case "pie":
       return {

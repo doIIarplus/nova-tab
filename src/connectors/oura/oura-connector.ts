@@ -1,4 +1,4 @@
-import { BaseConnector } from "@/connectors/base-connector.js";
+import { BaseConnector, localIsoDay, parseDateOption, parseRetryAfter } from "@/connectors/base-connector.js";
 import type {
   ConnectorManifest,
   FetchResult,
@@ -48,16 +48,16 @@ const SCHEMAS: Record<string, Record<string, DataFieldDescriptor>> = {
   daily_readiness: {
     date: { type: "datetime", label: "Date" },
     score: { type: "number", label: "Readiness Score" },
-    temperatureDeviation: { type: "number", label: "Temp Deviation" },
-    temperatureTrend: { type: "number", label: "Temp Trend" },
-    activityBalance: { type: "number", label: "Activity Balance" },
-    bodyTemperature: { type: "number", label: "Body Temperature" },
-    hrvBalance: { type: "number", label: "HRV Balance" },
-    previousDayActivity: { type: "number", label: "Prev Day Activity" },
-    previousNight: { type: "number", label: "Previous Night" },
-    recoveryIndex: { type: "number", label: "Recovery Index" },
-    restingHeartRate: { type: "number", label: "Resting HR" },
-    sleepBalance: { type: "number", label: "Sleep Balance" },
+    temperatureDeviation: { type: "number", label: "Temp Deviation (°C)" },
+    temperatureTrend: { type: "number", label: "Temp Trend (°C)" },
+    activityBalance: { type: "number", label: "Activity Balance (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    bodyTemperature: { type: "number", label: "Body Temperature (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    hrvBalance: { type: "number", label: "HRV Balance (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    previousDayActivity: { type: "number", label: "Prev Day Activity (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    previousNight: { type: "number", label: "Previous Night (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    recoveryIndex: { type: "number", label: "Recovery Index (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    restingHeartRate: { type: "number", label: "Resting HR (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
+    sleepBalance: { type: "number", label: "Sleep Balance (score)", description: "Oura readiness contributor score, 1–100 (not a raw measurement)" },
   },
   heart_rate: {
     timestamp: { type: "datetime", label: "Timestamp" },
@@ -66,6 +66,9 @@ const SCHEMAS: Record<string, Record<string, DataFieldDescriptor>> = {
   },
   sleep: {
     date: { type: "datetime", label: "Date" },
+    // "long_sleep" is the main night; "sleep" / "late_nap" / "rest" are
+    // shorter periods that share the same day
+    sleepType: { type: "string", label: "Sleep Type" },
     bedtimeStart: { type: "datetime", label: "Bedtime" },
     bedtimeEnd: { type: "datetime", label: "Wake Time" },
     sleepPhases: { type: "string", label: "Phases (5-min)" },
@@ -156,34 +159,45 @@ export class OuraConnector extends BaseConnector {
     // If explicit start/end are set (and resolve to valid dates — macros are
     // pre-resolved by resolveConfigMacros before fetch is called), use them.
     // Otherwise fall back to a trailing daysBack window ending today.
-    const parsedStart = rawStart ? new Date(rawStart) : null;
-    const parsedEnd = rawEnd ? new Date(rawEnd) : null;
-    const useExplicit =
-      parsedStart && !isNaN(parsedStart.getTime()) &&
-      parsedEnd && !isNaN(parsedEnd.getTime());
+    // Bare YYYY-MM-DD values are local dates (parseDateOption), and days are
+    // formatted in local time: Oura's `day` is the user's local day, and the
+    // old UTC formatting dropped today's score for anyone east of UTC until
+    // UTC midnight passed.
+    const parsedStart = parseDateOption(rawStart);
+    const parsedEnd = parseDateOption(rawEnd);
+    const useExplicit = parsedStart != null && parsedEnd != null;
 
+    const isHeartRate = dataType === "heart_rate";
     let startDate: Date;
     let endDate: Date;
     if (useExplicit) {
       startDate = parsedStart!;
       endDate = parsedEnd!;
+      if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
     } else {
-      endDate = new Date();
-      startDate = new Date();
-      startDate.setDate(startDate.getDate() - daysBack);
+      const now = new Date();
+      // Heart rate is a live timestamp series; daily endpoints end *tomorrow*
+      // so today is always inside the (end-exclusive) window.
+      endDate = isHeartRate ? now : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
     }
-    const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
+
+    // The heart-rate endpoint rejects windows longer than 30 days (and 90
+    // days of 5-minute samples is ~26k rows) — keep the most recent 30.
+    const HR_MAX_MS = 30 * 86_400_000;
+    if (isHeartRate && endDate.getTime() - startDate.getTime() > HR_MAX_MS) {
+      startDate = new Date(endDate.getTime() - HR_MAX_MS);
+    }
 
     // heartrate requires ISO 8601 datetimes (start_datetime/end_datetime);
     // daily_* endpoints use date-only (start_date/end_date).
-    const isHeartRate = dataType === "heart_rate";
     const baseParams = new URLSearchParams();
     if (isHeartRate) {
       baseParams.set("start_datetime", startDate.toISOString());
       baseParams.set("end_datetime", endDate.toISOString());
     } else {
-      baseParams.set("start_date", fmtDate(startDate));
-      baseParams.set("end_date", fmtDate(endDate));
+      baseParams.set("start_date", localIsoDay(startDate));
+      baseParams.set("end_date", localIsoDay(endDate));
     }
 
     try {
@@ -206,12 +220,18 @@ export class OuraConnector extends BaseConnector {
           return this.error("AUTH_EXPIRED", "Invalid or expired access token", dataType);
         }
         if (res.status === 429) {
-          const retryAfter = parseInt(res.headers.get("Retry-After") ?? "", 10);
           return this.error(
             "RATE_LIMITED",
-            "Oura rate limit exceeded — will retry automatically",
+            "Oura is limiting requests — Nova Tab will retry automatically.",
             dataType,
-            Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
+            parseRetryAfter(res),
+          );
+        }
+        if (res.status === 400 || res.status === 422) {
+          return this.error(
+            "CONFIG_INVALID",
+            "Oura rejected the date range — check the start and end dates in Connectors.",
+            dataType,
           );
         }
         if (!res.ok) {
@@ -316,6 +336,7 @@ export class OuraConnector extends BaseConnector {
       case "sleep":
         return {
           date: entry.day ?? "",
+          sleepType: entry.type ?? "",
           bedtimeStart: entry.bedtime_start ?? "",
           bedtimeEnd: entry.bedtime_end ?? "",
           sleepPhases: entry.sleep_phase_5_min ?? "",

@@ -201,6 +201,14 @@
   border-radius: 0.15em;
   padding: 0.05em 0.1em;
   box-decoration-break: clone;
+  /* Highlight swatches are all pastel, but Tiptap renders them with an inline
+     "color: inherit" — light text on dark note themes became unreadable.
+     Force dark ink, unless the user also picked a text colour. */
+  color: oklch(0.22 0.02 260) !important;
+}
+
+.prose-editor span[style*="color"] > mark {
+  color: inherit !important;
 }
 
 /* Tables */
@@ -297,8 +305,7 @@
 }
 
 .prose-editor .date-chip:hover {
-  background: var(--notes-accent, var(--color-accent-500));
-  opacity: 0.9;
+  background: color-mix(in srgb, var(--notes-accent, var(--color-accent-500)) 18%, var(--notes-bg-secondary, var(--color-surface-850)));
 }
 
 /* Urgency-based coloring for date chips. We tint bg + border + icon, and
@@ -366,9 +373,11 @@
   cursor: pointer;
 }
 
+/* Tint rather than fill with the accent: a solid accent background put the
+   theme's text colour on it, which was unreadable on light themes. */
 .prose-editor .smart-chip:hover {
-  background: var(--notes-accent, var(--color-accent-500));
-  opacity: 0.9;
+  background: color-mix(in srgb, var(--notes-accent, var(--color-accent-500)) 18%, var(--notes-bg-secondary, var(--color-surface-850)));
+  border-color: color-mix(in srgb, var(--notes-accent, var(--color-accent-500)) 55%, transparent);
 }
 
 .prose-editor .smart-chip .chip-favicon {

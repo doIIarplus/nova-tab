@@ -5,6 +5,11 @@
  * JavaScript expressions. No eval() or new Function() — the parser and
  * evaluator are fully self-contained, so user-provided expressions cannot
  * escape the sandbox or access prototypes/constructors.
+ *
+ * `&&`, `||` and `?:` short-circuit like JavaScript: the branch not taken is
+ * parsed (so syntax errors still surface) but not evaluated, so guards such
+ * as `row.x != null ? row.x.toFixed(1) : "—"` work instead of throwing on
+ * the null branch.
  */
 import type { NormalizedRecord } from "@/core/types/common.js";
 
@@ -113,6 +118,8 @@ const ALLOWED_STRING_METHODS = new Set([
   "padStart", "padEnd", "repeat",
 ]);
 
+const MUTATING_ARRAY_METHODS = new Set(["sort", "reverse"]);
+
 const ALLOWED_ARRAY_METHODS = new Set([
   "includes", "indexOf", "lastIndexOf", "join", "slice",
   "map", "filter", "find", "some", "every", "reduce",
@@ -123,6 +130,9 @@ class ExprParser {
   private tokens: Token[];
   private pos = 0;
   private scope: Record<string, unknown>;
+  /** >0 while parsing a branch that short-circuiting skipped: values are
+   *  computed loosely and function calls are not executed. */
+  private skip = 0;
 
   constructor(tokens: Token[], scope: Record<string, unknown>) {
     this.tokens = tokens;
@@ -130,6 +140,12 @@ class ExprParser {
   }
 
   private peek(): Token { return this.tokens[this.pos]!; }
+  /** True when the next token is the operator `op` (not a string literal
+   *  that happens to contain the same characters, like "-"). */
+  private isOp(op: string): boolean {
+    const t = this.peek();
+    return t.type === "op" && t.value === op;
+  }
   private advance(): Token { return this.tokens[this.pos++]!; }
 
   private expect(type: TokenType, value?: string): Token {
@@ -155,24 +171,39 @@ class ExprParser {
 
   // ternary = logicOr ('?' expression ':' expression)?
   private parseTernary(): unknown {
-    let result = this.parseLogicOr();
-    if (this.peek().type === "question") {
-      this.advance();
-      const consequent = this.parseExpression();
-      this.expect("colon");
-      const alternate = this.parseExpression();
-      result = result ? consequent : alternate;
+    const condition = this.parseLogicOr();
+    if (this.peek().type !== "question") return condition;
+    this.advance();
+    const take = !!condition;
+    const consequent = this.parseSkippable(!take);
+    this.expect("colon");
+    const alternate = this.parseSkippable(take);
+    return take ? consequent : alternate;
+  }
+
+  /** Parse an expression, evaluating it only when `skip` is false. */
+  private parseSkippable(skip: boolean): unknown {
+    if (!skip) return this.parseExpression();
+    this.skip++;
+    try {
+      this.parseExpression();
+    } finally {
+      this.skip--;
     }
-    return result;
+    return undefined;
   }
 
   // logicOr = logicAnd ('||' logicAnd)*
   private parseLogicOr(): unknown {
     let left = this.parseLogicAnd();
-    while (this.peek().value === "||") {
+    while (this.isOp("||")) {
       this.advance();
-      const right = this.parseLogicAnd();
-      left = left || right;
+      if (left) {
+        this.skip++;
+        try { this.parseLogicAnd(); } finally { this.skip--; }
+      } else {
+        left = this.parseLogicAnd();
+      }
     }
     return left;
   }
@@ -180,10 +211,14 @@ class ExprParser {
   // logicAnd = equality ('&&' equality)*
   private parseLogicAnd(): unknown {
     let left = this.parseEquality();
-    while (this.peek().value === "&&") {
+    while (this.isOp("&&")) {
       this.advance();
-      const right = this.parseEquality();
-      left = left && right;
+      if (!left) {
+        this.skip++;
+        try { this.parseEquality(); } finally { this.skip--; }
+      } else {
+        left = this.parseEquality();
+      }
     }
     return left;
   }
@@ -191,8 +226,8 @@ class ExprParser {
   // equality = comparison (('=='|'!='|'==='|'!==') comparison)*
   private parseEquality(): unknown {
     let left = this.parseComparison();
-    while (this.peek().value === "==" || this.peek().value === "!=" ||
-           this.peek().value === "===" || this.peek().value === "!==") {
+    while (this.isOp("==") || this.isOp("!=") ||
+           this.isOp("===") || this.isOp("!==")) {
       const op = this.advance().value;
       const right = this.parseComparison();
       if (op === "==") left = left == right;
@@ -206,8 +241,8 @@ class ExprParser {
   // comparison = addition (('<'|'>'|'<='|'>=') addition)*
   private parseComparison(): unknown {
     let left = this.parseAddition();
-    while (this.peek().value === "<" || this.peek().value === ">" ||
-           this.peek().value === "<=" || this.peek().value === ">=") {
+    while (this.isOp("<") || this.isOp(">") ||
+           this.isOp("<=") || this.isOp(">=")) {
       const op = this.advance().value;
       const right = this.parseAddition();
       const l = left as number, r = right as number;
@@ -222,7 +257,7 @@ class ExprParser {
   // addition = multiplication (('+'|'-') multiplication)*
   private parseAddition(): unknown {
     let left = this.parseMultiplication();
-    while (this.peek().value === "+" || this.peek().value === "-") {
+    while (this.isOp("+") || this.isOp("-")) {
       const op = this.advance().value;
       const right = this.parseMultiplication();
       if (op === "+") left = (left as number) + (right as number);
@@ -234,7 +269,7 @@ class ExprParser {
   // multiplication = exponent (('*'|'/'|'%') exponent)*
   private parseMultiplication(): unknown {
     let left = this.parseExponent();
-    while (this.peek().value === "*" || this.peek().value === "/" || this.peek().value === "%") {
+    while (this.isOp("*") || this.isOp("/") || this.isOp("%")) {
       const op = this.advance().value;
       const right = this.parseExponent();
       if (op === "*") left = (left as number) * (right as number);
@@ -247,7 +282,7 @@ class ExprParser {
   // exponent = unary ('**' unary)*
   private parseExponent(): unknown {
     let left = this.parseUnary();
-    while (this.peek().value === "**") {
+    while (this.isOp("**")) {
       this.advance();
       const right = this.parseUnary();
       left = (left as number) ** (right as number);
@@ -257,13 +292,13 @@ class ExprParser {
 
   // unary = ('!'|'-'|'+'|'typeof') unary | postfix
   private parseUnary(): unknown {
-    if (this.peek().value === "!") {
+    if (this.isOp("!")) {
       this.advance(); return !this.parseUnary();
     }
-    if (this.peek().value === "-") {
+    if (this.isOp("-")) {
       this.advance(); return -(this.parseUnary() as number);
     }
-    if (this.peek().value === "+") {
+    if (this.isOp("+")) {
       this.advance(); return +(this.parseUnary() as number);
     }
     if (this.peek().type === "ident" && this.peek().value === "typeof") {
@@ -298,7 +333,10 @@ class ExprParser {
           }
         }
         this.expect("close_paren");
-        if (typeof result === "function") {
+        if (this.skip > 0) {
+          // Branch not taken — don't run anything.
+          result = undefined;
+        } else if (typeof result === "function") {
           result = (result as Function)(...args);
         } else {
           throw new Error("Not a function");
@@ -378,6 +416,12 @@ class ExprParser {
       if (key === "length") return obj.length;
       if (typeof key === "number") return obj[key];
       if (typeof key === "string" && ALLOWED_ARRAY_METHODS.has(key)) {
+        // sort/reverse mutate in place. `rows` is the pipeline's live table,
+        // so `rows.reverse()[0]` would flip the shared array on every row
+        // evaluated — run those on a copy instead.
+        if (MUTATING_ARRAY_METHODS.has(key)) {
+          return (...args: unknown[]) => (([...obj] as any)[key] as Function)(...args);
+        }
         return (obj as any)[key].bind(obj);
       }
       return undefined;
@@ -411,11 +455,11 @@ class ExprParser {
 
 // ─── Safe built-in scope ────────────────────────────────
 
-function createSafeScope(
-  row: NormalizedRecord,
-  rows: NormalizedRecord[],
-  index: number,
-): Record<string, unknown> {
+let staticScope: Record<string, unknown> | null = null;
+
+/** Built-ins that don't depend on the row — built once, not per row. */
+function getStaticScope(): Record<string, unknown> {
+  if (staticScope) return staticScope;
   const mathObj: Record<string, unknown> = {
     PI: Math.PI,
     E: Math.E,
@@ -424,13 +468,12 @@ function createSafeScope(
     SQRT2: Math.SQRT2,
   };
   for (const [name, fn] of Object.entries(ALLOWED_MATH)) {
+    // Math.PI / Math.E are the numeric constants above, not functions.
+    if (name === "PI" || name === "E") continue;
     mathObj[name] = fn;
   }
 
-  return {
-    row,
-    rows,
-    index,
+  staticScope = {
     Math: mathObj,
     Number: (v: unknown) => Number(v),
     String: (v: unknown) => String(v),
@@ -447,7 +490,37 @@ function createSafeScope(
       stringify: (v: unknown) => JSON.stringify(v),
     },
   };
+  return staticScope;
 }
+
+function createSafeScope(
+  row: NormalizedRecord,
+  rows: NormalizedRecord[],
+  index: number,
+): Record<string, unknown> {
+  return { ...getStaticScope(), row, rows, index };
+}
+
+// Expressions are evaluated once per row; tokenize each distinct expression
+// once. Tokens are read-only to the parser, so sharing them is safe.
+const tokenCache = new Map<string, Token[]>();
+const TOKEN_CACHE_MAX = 200;
+
+function tokenizeCached(expression: string): Token[] {
+  let tokens = tokenCache.get(expression);
+  if (!tokens) {
+    tokens = tokenize(expression);
+    if (tokenCache.size >= TOKEN_CACHE_MAX) {
+      tokenCache.delete(tokenCache.keys().next().value!);
+    }
+    tokenCache.set(expression, tokens);
+  }
+  return tokens;
+}
+
+// Log each failing expression once — a broken computed field would
+// otherwise print one warning per row on every render.
+const warnedExpressions = new Set<string>();
 
 // ─── Public API ─────────────────────────────────────────
 
@@ -460,12 +533,15 @@ export function evaluateExpression(
   if (!expression || !expression.trim()) return null;
 
   try {
-    const tokens = tokenize(expression);
+    const tokens = tokenizeCached(expression);
     const scope = createSafeScope(row, rows, index);
     const parser = new ExprParser(tokens, scope);
     return parser.parse();
   } catch (e) {
-    console.warn(`Expression evaluation failed: ${expression}`, e);
+    if (!warnedExpressions.has(expression) && warnedExpressions.size < 100) {
+      warnedExpressions.add(expression);
+      console.warn(`Expression evaluation failed: ${expression}`, e);
+    }
     return null;
   }
 }

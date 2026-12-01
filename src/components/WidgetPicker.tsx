@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   Plus, Clock, Link2, MessageSquare, X,
   Hash, Table, List, BarChart3, LineChart, PieChart, Grid3x3,
@@ -10,6 +10,8 @@ import {
   AlertTriangle, Target, Gauge, PersonStanding,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { menuItemClass } from "@/components/ui/button-styles.js";
+import { useToastStore } from "@/stores/toast-store.js";
 import { useWidgetStore } from "@/stores/widget-store.js";
 import { usePageStore } from "@/stores/page-store.js";
 import type { WidgetConfig } from "@/core/types/widget.js";
@@ -86,10 +88,10 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "quick-links", label: "Quick Links", category: "Basic", icon: <Link2 size={16} />,
+    id: "quick-links", label: "Quick links", category: "Basic", icon: <Link2 size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "quick-links",
-      title: "Quick Links",
+      title: "Quick links",
       layout: { x: 0, y: 0, w: 4, h: 3, minW: 2, minH: 2 },
       displayOptions: {
         links: [],
@@ -112,10 +114,10 @@ const templates: WidgetTemplate[] = [
 
   // ── Data Displays ─────────────────────────────────
   {
-    id: "number-card", label: "Number Card", category: "Data", icon: <Hash size={16} />,
+    id: "number-card", label: "Number card", category: "Data", icon: <Hash size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "number-card",
-      title: "Number Card",
+      title: "Number card",
       layout: { x: 0, y: 0, w: 2, h: 2, minW: 1, minH: 1 },
       displayOptions: {
         format: "number",
@@ -205,10 +207,10 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "credit-cards", label: "Credit Cards", category: "Finance", icon: <CreditCard size={16} />,
+    id: "credit-cards", label: "Credit cards", category: "Finance", icon: <CreditCard size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "credit-cards",
-      title: "Credit Cards",
+      title: "Credit cards",
       layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
       displayOptions: {
         selectedAccounts: [],
@@ -216,10 +218,10 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "card-benefits", label: "Card Benefits", category: "Finance", icon: <Gift size={16} />,
+    id: "card-benefits", label: "Card benefits", category: "Finance", icon: <Gift size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "card-benefits",
-      title: "Card Benefits",
+      title: "Card benefits",
       hasInteractiveState: true,
       layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
       displayOptions: {},
@@ -228,32 +230,28 @@ const templates: WidgetTemplate[] = [
 
   // ── Charts ────────────────────────────────────────
   {
-    id: "bar-chart", label: "Bar Chart", category: "Charts", icon: <BarChart3 size={16} />,
+    id: "bar-chart", label: "Bar chart", category: "Charts", icon: <BarChart3 size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "bar-chart",
-      title: "Bar Chart",
+      title: "Bar chart",
       layout: { x: 0, y: 0, w: 5, h: 3, minW: 3, minH: 2 },
-      displayOptions: {
-        color: "#6366f1",
-      },
+      displayOptions: {},
     }),
   },
   {
-    id: "line-chart", label: "Line Chart", category: "Charts", icon: <LineChart size={16} />,
+    id: "line-chart", label: "Line chart", category: "Charts", icon: <LineChart size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "line-chart",
-      title: "Line Chart",
+      title: "Line chart",
       layout: { x: 0, y: 0, w: 5, h: 3, minW: 3, minH: 2 },
-      displayOptions: {
-        colors: ["#6366f1", "#22c55e", "#f59e0b", "#ef4444"],
-      },
+      displayOptions: {},
     }),
   },
   {
-    id: "pie-chart", label: "Pie Chart", category: "Charts", icon: <PieChart size={16} />,
+    id: "pie-chart", label: "Pie chart", category: "Charts", icon: <PieChart size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "pie-chart",
-      title: "Pie Chart",
+      title: "Pie chart",
       layout: { x: 0, y: 0, w: 4, h: 3, minW: 2, minH: 2 },
       displayOptions: {
         showLegend: true,
@@ -274,7 +272,7 @@ const templates: WidgetTemplate[] = [
 
   // ── Interactive ───────────────────────────────────
   {
-    id: "chat", label: "Claude Chat", category: "Interactive", icon: <Sparkles size={16} />,
+    id: "chat", label: "Claude chat", category: "Interactive", icon: <Sparkles size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "chat",
       title: "Claude",
@@ -331,16 +329,16 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "air-quality", label: "Air Quality", category: "Specialized", icon: <Wind size={16} />,
+    id: "air-quality", label: "Air quality", category: "Specialized", icon: <Wind size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "air-quality",
-      title: "Air Quality",
+      title: "Air quality",
       layout: { x: 0, y: 0, w: 3, h: 3, minW: 2, minH: 2 },
       displayOptions: {},
     }),
   },
   {
-    id: "stock", label: "Stock Ticker", category: "Specialized", icon: <TrendingUp size={16} />,
+    id: "stock", label: "Stock ticker", category: "Specialized", icon: <TrendingUp size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "stock",
       title: "Stock",
@@ -349,7 +347,7 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "oura", label: "Oura Ring", category: "Specialized", icon: <Activity size={16} />,
+    id: "oura", label: "Oura ring", category: "Specialized", icon: <Activity size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "oura",
       title: "Oura",
@@ -359,7 +357,7 @@ const templates: WidgetTemplate[] = [
   },
   // ── Fitness ───────────────────────────────────────
   {
-    id: "apple-health-ring", label: "Activity Rings", category: "Fitness", icon: <Flame size={16} />,
+    id: "apple-health-ring", label: "Activity rings", category: "Fitness", icon: <Flame size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "apple-health-ring",
       title: "Activity",
@@ -378,7 +376,7 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "apple-health-sleep", label: "Sleep Composition", category: "Fitness", icon: <Moon size={16} />,
+    id: "apple-health-sleep", label: "Sleep composition", category: "Fitness", icon: <Moon size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "apple-health-sleep",
       title: "Sleep",
@@ -387,16 +385,16 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "apple-health-hr-zones", label: "HR Zones", category: "Fitness", icon: <Heart size={16} />,
+    id: "apple-health-hr-zones", label: "HR zones", category: "Fitness", icon: <Heart size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "apple-health-hr-zones",
-      title: "HR Zones",
+      title: "HR zones",
       layout: { x: 0, y: 0, w: 3, h: 5, minW: 2, minH: 4 },
       displayOptions: { age: 30 },
     }),
   },
   {
-    id: "apple-health-workout-inspector", label: "Workout Inspector", category: "Fitness", icon: <Activity size={16} />,
+    id: "apple-health-workout-inspector", label: "Workout inspector", category: "Fitness", icon: <Activity size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "apple-health-workout-inspector",
       title: "Workouts",
@@ -405,19 +403,19 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "health-summary", label: "Health Summary", category: "Fitness", icon: <Sparkles size={16} />,
+    id: "health-summary", label: "Health summary", category: "Fitness", icon: <Sparkles size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "health-summary",
-      title: "Health Summary",
+      title: "Health summary",
       layout: { x: 0, y: 0, w: 4, h: 6, minW: 3, minH: 4 },
       displayOptions: {},
     }),
   },
   {
-    id: "apple-health-body-comp", label: "Body Composition", category: "Fitness", icon: <Scale size={16} />,
+    id: "apple-health-body-comp", label: "Body composition", category: "Fitness", icon: <Scale size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "apple-health-body-comp",
-      title: "Body Composition",
+      title: "Body composition",
       layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
       displayOptions: {
         weightMetric: "weight_body_mass",
@@ -425,86 +423,83 @@ const templates: WidgetTemplate[] = [
         bmiMetric: "body_mass_index",
         weightUnit: "lb",
         chartDays: 90,
-        weightColor: "#3b82f6",
-        bodyFatColor: "#f59e0b",
-        bmiColor: "#8b5cf6",
       },
     }),
   },
   {
-    id: "workout-calendar-heatmap", label: "Workout Heatmap", category: "Fitness", icon: <CalendarCheck size={16} />,
+    id: "workout-calendar-heatmap", label: "Workout heatmap", category: "Fitness", icon: <CalendarCheck size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "workout-calendar-heatmap",
-      title: "Workout Streak",
+      title: "Workout streak",
       layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
-      displayOptions: { weeks: 26, color: "#22c55e" },
+      displayOptions: { weeks: 26 },
     }),
   },
   {
-    id: "hevy-set-log", label: "Hevy Set Log", category: "Fitness", icon: <ClipboardList size={16} />,
+    id: "hevy-set-log", label: "Hevy set log", category: "Fitness", icon: <ClipboardList size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-set-log",
-      title: "Set Log",
+      title: "Set log",
       layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
       displayOptions: {},
     }),
   },
   {
-    id: "hevy-pr-tracker", label: "Hevy PR Tracker", category: "Fitness", icon: <Trophy size={16} />,
+    id: "hevy-pr-tracker", label: "Hevy PR tracker", category: "Fitness", icon: <Trophy size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-pr-tracker",
-      title: "PR Tracker",
+      title: "PR tracker",
       layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
       displayOptions: { topN: 10 },
     }),
   },
   {
-    id: "hevy-weekly-recap", label: "Hevy Weekly Recap", category: "Fitness", icon: <CalendarDays size={16} />,
+    id: "hevy-weekly-recap", label: "Hevy weekly recap", category: "Fitness", icon: <CalendarDays size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-weekly-recap",
-      title: "This Week",
+      title: "This week",
       layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
       displayOptions: { weekStartsOn: 1, compareTo: "prev-week" },
     }),
   },
   {
-    id: "hevy-split-frequency", label: "Hevy Split Frequency", category: "Fitness", icon: <Users size={16} />,
+    id: "hevy-split-frequency", label: "Hevy split frequency", category: "Fitness", icon: <Users size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-split-frequency",
-      title: "Split Frequency",
+      title: "Split frequency",
       layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
       displayOptions: { weeksToTrend: 4, weekStartsOn: 1 },
     }),
   },
   {
-    id: "hevy-weekly-volume", label: "Hevy Weekly Volume", category: "Fitness", icon: <BarChart2 size={16} />,
+    id: "hevy-weekly-volume", label: "Hevy weekly volume", category: "Fitness", icon: <BarChart2 size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-weekly-volume",
-      title: "Weekly Volume",
+      title: "Weekly volume",
       layout: { x: 0, y: 0, w: 6, h: 4, minW: 4, minH: 3 },
       displayOptions: { weeks: 12, metric: "volume", weekStartsOn: 1 },
     }),
   },
   {
-    id: "hevy-1rm-trend", label: "Hevy 1RM Trend", category: "Fitness", icon: <LineChartIcon size={16} />,
+    id: "hevy-1rm-trend", label: "Hevy 1RM trend", category: "Fitness", icon: <LineChartIcon size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-1rm-trend",
-      title: "1RM Trend",
+      title: "1RM trend",
       layout: { x: 0, y: 0, w: 5, h: 4, minW: 4, minH: 3 },
       displayOptions: { exercise: "", windowDays: 180, showRollingAvg: true },
     }),
   },
   {
-    id: "hevy-last-workout", label: "Hevy Last Workout", category: "Fitness", icon: <History size={16} />,
+    id: "hevy-last-workout", label: "Hevy last workout", category: "Fitness", icon: <History size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-last-workout",
-      title: "Last Workout",
+      title: "Last workout",
       layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
       displayOptions: { topSetMetric: "e1rm" },
     }),
   },
   {
-    id: "hevy-streak", label: "Hevy Streak", category: "Fitness", icon: <Flame size={16} />,
+    id: "hevy-streak", label: "Hevy streak", category: "Fitness", icon: <Flame size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-streak",
       title: "Streak",
@@ -513,25 +508,25 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "hevy-muscle-balance", label: "Hevy Muscle Balance", category: "Fitness", icon: <PieChartIcon size={16} />,
+    id: "hevy-muscle-balance", label: "Hevy muscle balance", category: "Fitness", icon: <PieChartIcon size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-muscle-balance",
-      title: "Muscle Balance",
+      title: "Muscle balance",
       layout: { x: 0, y: 0, w: 6, h: 4, minW: 4, minH: 3 },
       displayOptions: { weeks: 8, secondaryCredit: 0.5, volumeMetric: "tonnage", weekStartsOn: 1 },
     }),
   },
   {
-    id: "hevy-pr-timeline", label: "Hevy PR Timeline", category: "Fitness", icon: <Sparkles size={16} />,
+    id: "hevy-pr-timeline", label: "Hevy PR timeline", category: "Fitness", icon: <Sparkles size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-pr-timeline",
-      title: "PR Timeline",
+      title: "PR timeline",
       layout: { x: 0, y: 0, w: 4, h: 5, minW: 3, minH: 3 },
       displayOptions: { windowDays: 365, prTypes: ["1rm", "volume", "reps"] },
     }),
   },
   {
-    id: "hevy-plateau-flags", label: "Hevy Plateaus", category: "Fitness", icon: <AlertTriangle size={16} />,
+    id: "hevy-plateau-flags", label: "Hevy plateaus", category: "Fitness", icon: <AlertTriangle size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-plateau-flags",
       title: "Plateaus",
@@ -540,37 +535,37 @@ const templates: WidgetTemplate[] = [
     }),
   },
   {
-    id: "hevy-time-heatmap", label: "Hevy Time Heatmap", category: "Fitness", icon: <Watch size={16} />,
+    id: "hevy-time-heatmap", label: "Hevy time heatmap", category: "Fitness", icon: <Watch size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-time-heatmap",
-      title: "When You Train",
+      title: "When you train",
       layout: { x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 2 },
-      displayOptions: { weekStartsOn: 1, windowDays: 90, cellColor: "#22c55e" },
+      displayOptions: { weekStartsOn: 1, windowDays: 90 },
     }),
   },
   {
-    id: "hevy-set-quality", label: "Hevy Set Quality", category: "Fitness", icon: <Gauge size={16} />,
+    id: "hevy-set-quality", label: "Hevy set quality", category: "Fitness", icon: <Gauge size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-set-quality",
-      title: "Set Quality",
+      title: "Set quality",
       layout: { x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 3 },
       displayOptions: { windowDays: 30 },
     }),
   },
   {
-    id: "hevy-volume-goal", label: "Hevy Volume Goal", category: "Fitness", icon: <Target size={16} />,
+    id: "hevy-volume-goal", label: "Hevy volume goal", category: "Fitness", icon: <Target size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-volume-goal",
-      title: "Weekly Goal",
+      title: "Weekly goal",
       layout: { x: 0, y: 0, w: 3, h: 4, minW: 3, minH: 3 },
       displayOptions: { volumeGoal: 20000, workoutsGoal: 3, weekStartsOn: 1 },
     }),
   },
   {
-    id: "hevy-muscle-map", label: "Hevy Muscle Map", category: "Fitness", icon: <PersonStanding size={16} />,
+    id: "hevy-muscle-map", label: "Hevy muscle map", category: "Fitness", icon: <PersonStanding size={16} />,
     create: (pageId) => makeWidget(pageId, {
       displayTypeId: "hevy-muscle-map",
-      title: "Muscle Map",
+      title: "Muscle map",
       layout: { x: 0, y: 0, w: 6, h: 6, minW: 5, minH: 5 },
       displayOptions: { weekStartsOn: 1, secondaryCredit: 0.5, view: "both", metric: "volume" },
     }),
@@ -579,56 +574,130 @@ const templates: WidgetTemplate[] = [
 
 const categories = [...new Set(templates.map((t) => t.category))];
 
-export function WidgetPicker({ onAdd }: { onAdd?: () => void } = {}) {
-  const [open, setOpen] = useState(false);
+interface WidgetPickerProps {
+  onAdd?: () => void;
+  /** Controlled open state (optional) — lets the empty-page CTA open it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function WidgetPicker({ onAdd, open: openProp, onOpenChange }: WidgetPickerProps = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const addWidget = useWidgetStore((s) => s.addWidget);
   const currentPageId = usePageStore((s) => s.currentPageId);
+  const addToast = useToastStore((s) => s.addToast);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      searchRef.current?.focus();
+    }
+  }, [open]);
+
+  const q = query.trim().toLowerCase();
+  const matches = q
+    ? templates.filter(
+        (t) => t.label.toLowerCase().includes(q) || t.category.toLowerCase().includes(q),
+      )
+    : templates;
 
   const handleAdd = (template: WidgetTemplate) => {
-    addWidget(template.create(currentPageId));
+    addWidget(template.create(currentPageId), { autoPlace: true });
+    addToast(`${template.label} added`, "success");
     setOpen(false);
     onAdd?.();
+  };
+
+  const close = (restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
   };
 
   return (
     <div className="relative">
       <button
+        ref={triggerRef}
         onClick={() => setOpen(!open)}
-        className={cn(
-          "flex items-center gap-2 px-3 py-2 rounded-lg text-sm cursor-pointer w-full text-left",
-          "text-surface-300 hover:text-surface-100 hover:bg-surface-800/60 transition-colors",
-          open && "text-accent-400",
-        )}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className={cn(menuItemClass, open && "text-accent-400")}
       >
         {open ? <X size={16} /> : <Plus size={16} />}
-        <span>Add Widget</span>
+        <span>Add widget</span>
       </button>
 
       {open && (
         <>
-          <div className="fixed inset-0" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-0 right-full mr-2 bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-3 min-w-[260px] max-h-[400px] overflow-auto">
-            {categories.map((cat) => (
-              <div key={cat} className="mb-2 last:mb-0">
-                <p className="text-xs uppercase tracking-wider text-surface-500 mb-1 px-1">
-                  {cat}
-                </p>
-                <div className="flex flex-col gap-0.5">
-                  {templates
-                    .filter((t) => t.category === cat)
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => handleAdd(t)}
-                        className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-sm text-surface-300 hover:bg-surface-800 hover:text-surface-100 transition-colors text-left cursor-pointer"
-                      >
-                        <span className="text-surface-500">{t.icon}</span>
-                        {t.label}
-                      </button>
-                    ))}
-                </div>
+          <div className="fixed inset-0" onClick={() => close(false)} aria-hidden />
+          <div
+            role="dialog"
+            aria-label="Add widget"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                close(true);
+              }
+            }}
+            className="absolute bottom-0 right-full mr-2 w-[280px] max-h-[min(480px,calc(100vh-6rem))] flex flex-col bg-surface-850/95 backdrop-blur-md ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60"
+          >
+            <div className="p-2 border-b border-surface-700/50">
+              <div className="relative">
+                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" aria-hidden />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && matches.length > 0) {
+                      e.preventDefault();
+                      handleAdd(matches[0]!);
+                    }
+                  }}
+                  placeholder="Search widgets"
+                  aria-label="Search widgets"
+                  className="w-full h-9 pl-8 pr-3 rounded-md bg-surface-900 border border-surface-700 text-sm text-surface-100 placeholder:text-surface-500 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30 transition-colors"
+                />
               </div>
-            ))}
+            </div>
+            <div className="overflow-y-auto p-2">
+              {matches.length === 0 ? (
+                <p className="px-2 py-6 text-center text-sm text-surface-500">
+                  No widgets match “{query.trim()}”
+                </p>
+              ) : (
+                categories.map((cat) => {
+                  const items = matches.filter((t) => t.category === cat);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={cat} className="mb-2 last:mb-0" role="group" aria-label={cat}>
+                      <p className="text-xs font-medium text-surface-400 mb-1 px-2">{cat}</p>
+                      <div className="flex flex-col gap-0.5">
+                        {items.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => handleAdd(t)}
+                            className={cn(menuItemClass, "py-1.5 gap-2.5")}
+                          >
+                            <span className="text-surface-400 shrink-0">{t.icon}</span>
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </>
       )}

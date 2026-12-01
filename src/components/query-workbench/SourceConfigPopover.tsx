@@ -16,20 +16,22 @@ interface SourceConfigPopoverProps {
   instanceId: string;
   savedOptions: Record<string, unknown>;
   schema: ConnectorConfigField[];
-  /** Called when the user clicks "Fetch Live". Receives the current draft;
-   *  parent is responsible for stashing it, triggering runQuery(true), and
-   *  eventually clearing the stash. Popover does NOT close automatically —
-   *  lets the user iterate rapidly. */
+  /** Called when the user clicks "Try live". Receives the current draft;
+   *  parent is responsible for triggering runQuery(true) with it as a
+   *  one-shot override. Popover does NOT close automatically — lets the user
+   *  iterate rapidly. */
   onFetchLive: (draft: Record<string, unknown>) => void;
   /** Persist the draft to the connector store. Popover closes on save. */
   onSave: (draft: Record<string, unknown>) => void;
   onClose: () => void;
 }
 
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40";
+
 /** Per-chip popover inside DatasetSelector for editing a connector instance's
  *  API parameters without leaving the Query Workbench. Draft state lives
  *  locally here so closing the popover discards unsaved changes — only
- *  explicit Save or Fetch Live pushes the draft out. */
+ *  explicit Save or Try live pushes the draft out. */
 export function SourceConfigPopover({
   displayName,
   connectorDisplayName,
@@ -67,27 +69,31 @@ export function SourceConfigPopover({
   };
 
   return (
-    <div className="w-72 bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-3 space-y-2">
+    <div
+      role="dialog"
+      aria-label={`${displayName} parameters`}
+      className="w-80 bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-3 space-y-3"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm text-surface-200 font-medium truncate">{displayName}</p>
-          <p className="text-xs text-surface-500 truncate">{connectorDisplayName}</p>
+          <p className="text-sm text-surface-100 font-semibold truncate">{displayName}</p>
+          <p className="text-xs text-surface-400 truncate">{connectorDisplayName} parameters</p>
         </div>
         <button
           onClick={onClose}
-          className="text-surface-600 hover:text-surface-300 transition-colors cursor-pointer shrink-0"
-          aria-label="Close"
+          className={cn("w-7 h-7 flex items-center justify-center rounded-md text-surface-500 hover:text-surface-200 hover:bg-surface-800 transition-colors cursor-pointer shrink-0", FOCUS_RING)}
+          aria-label="Close parameters"
         >
-          <X size={14} />
+          <X size={16} />
         </button>
       </div>
 
       {schema.length === 0 ? (
-        <p className="text-xs text-surface-500 py-2 text-center">
-          This connector has no editable parameters.
+        <p className="text-sm text-surface-400 py-2 text-center">
+          This connector has no parameters to edit.
         </p>
       ) : (
-        <div className="space-y-2 max-h-[320px] overflow-auto pr-1">
+        <div className="space-y-3 max-h-[360px] overflow-auto pr-1">
           {schema.map((field) => (
             <ConfigFieldRenderer
               key={field.key}
@@ -103,38 +109,43 @@ export function SourceConfigPopover({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 pt-1 border-t border-surface-800/50">
+      <div className="flex items-center gap-1.5 pt-2 border-t border-surface-800/50">
         <button
           onClick={handleRevert}
           disabled={!isDirty}
           title="Revert to saved values"
+          aria-label="Revert to saved values"
           className={cn(
-            "p-1.5 rounded-md transition-colors",
+            "w-8 h-8 flex items-center justify-center rounded-lg transition-colors",
+            FOCUS_RING,
             isDirty
               ? "text-surface-400 hover:text-surface-100 hover:bg-surface-800 cursor-pointer"
-              : "text-surface-700 cursor-not-allowed",
+              : "text-surface-600 opacity-50 cursor-not-allowed",
           )}
         >
-          <RotateCcw size={12} />
+          <RotateCcw size={14} />
         </button>
         <button
           onClick={() => onFetchLive(draft)}
-          className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 rounded-md transition-colors cursor-pointer"
+          title="Run the query against the live API with these parameters, without saving them"
+          className={cn("flex-1 flex items-center justify-center gap-1.5 px-2 h-8 text-xs font-medium bg-warning-muted text-warning-default hover:bg-warning-default/25 rounded-lg transition-colors cursor-pointer", FOCUS_RING)}
         >
-          <Zap size={12} />
-          Fetch Live
+          <Zap size={14} />
+          Try live
         </button>
         <button
           onClick={() => onSave(draft)}
           disabled={!isDirty}
+          title={isDirty ? "Save these parameters to the data source" : "No changes to save"}
           className={cn(
-            "flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded-md transition-colors",
+            "flex items-center justify-center gap-1.5 px-3 h-8 text-xs font-medium rounded-lg transition-colors",
+            FOCUS_RING,
             isDirty
-              ? "bg-accent-500/20 text-accent-300 hover:bg-accent-500/30 cursor-pointer"
-              : "bg-surface-800 text-surface-600 cursor-not-allowed",
+              ? "bg-accent-500 text-white hover:bg-accent-400 cursor-pointer"
+              : "bg-surface-800 text-surface-500 cursor-not-allowed",
           )}
         >
-          <Save size={12} />
+          <Save size={14} />
           Save
         </button>
       </div>

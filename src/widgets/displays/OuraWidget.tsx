@@ -17,6 +17,8 @@ import {
   StageStat,
   SLEEP_STAGE_COLORS,
   SLEEP_STAGE_LABELS,
+  HEALTH_COLORS,
+  StatTile,
   formatDateLabel,
 } from "./health-helpers.js";
 
@@ -63,12 +65,12 @@ function ScoreRing({
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            style={{ transition: "stroke-dashoffset 0.8s ease" }}
+            style={{ transition: "stroke-dashoffset 0.4s ease-out" }}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           {icon}
-          <span className="text-5xl font-light tabular-nums text-surface-100 leading-none">
+          <span className="text-5xl font-light tracking-tight tabular-nums text-surface-50 leading-none">
             {score ?? "—"}
           </span>
         </div>
@@ -200,19 +202,19 @@ function DailyRollupView({
 
   const score = selected.score as number | null;
   const band = scoreBand(score);
-  const chart = useChartColors();
 
   const headerIcon =
-    isSleep ? <Moon size={20} className="text-indigo-400" />
-    : isActivity ? <Activity size={20} className="text-emerald-400" />
-    : isReadiness ? <Zap size={20} className="text-blue-400" />
+    isSleep ? <Moon size={16} style={{ color: HEALTH_COLORS.sleep }} />
+    : isActivity ? <Activity size={16} style={{ color: HEALTH_COLORS.activity }} />
+    : isReadiness ? <Zap size={16} style={{ color: HEALTH_COLORS.readiness }} />
     : undefined;
 
+  // Category hue shared with Health Summary / Apple Health widgets.
   const ringColor = isSleep
-    ? chart.accent
+    ? HEALTH_COLORS.sleep
     : isActivity
-      ? chart.palette[6]!
-      : chart.palette[4]!;
+      ? HEALTH_COLORS.activity
+      : HEALTH_COLORS.readiness;
 
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
@@ -230,7 +232,7 @@ function DailyRollupView({
       <div className="flex flex-col items-center gap-1 flex-shrink-0">
         <ScoreRing score={score} color={ringColor} size={130} />
         <div className={cn("text-sm font-semibold mt-1", band.color)}>{band.label}</div>
-        <DeltaChip current={score} baseline={baseline.score} />
+        <DeltaChip current={score} baseline={baseline.score} suffix="vs 7d avg" />
       </div>
 
       {/* Three prioritized supporting stats */}
@@ -302,6 +304,8 @@ function DailyRollupView({
         )}
         {isReadiness && (
           <>
+            {/* daily_readiness `resting_heart_rate` is Oura's 1–100
+                contributor SCORE (higher = better), not beats per minute. */}
             <PriorityStat
               label="Resting HR"
               value={
@@ -309,8 +313,7 @@ function DailyRollupView({
                   ? `${Math.round(selected.restingHeartRate as number)}`
                   : "—"
               }
-              unit="bpm"
-              delta={<DeltaChip current={selected.restingHeartRate as number | null} baseline={baseline.restingHeartRate} unit="bpm" higherIsBetter={false} />}
+              delta={<DeltaChip current={selected.restingHeartRate as number | null} baseline={baseline.restingHeartRate} />}
             />
             <PriorityStat
               label="HRV Balance"
@@ -342,23 +345,27 @@ function DailyRollupView({
           </div>
           <div className="flex items-end gap-1 h-10">
             {trend.map((t, i) => {
-              const max = Math.max(...trend.map((x) => x.score), 1);
-              const h = Math.max(6, (t.score / max) * 40);
+              // Scores are out of 100 — scale absolutely so a 62 doesn't
+              // look like a near-max day just because the week was low.
+              const h = Math.max(6, (Math.min(100, t.score) / 100) * 40);
               const isSelected = t.date === selectedDate;
+              const label = `${formatDateLabel(t.date)}: ${t.score || "no score"}`;
               return (
                 <button
                   key={`bar-${i}`}
                   type="button"
                   onClick={() => setSelectedDate(t.date)}
+                  aria-label={label}
+                  aria-pressed={isSelected}
                   className={cn(
-                    "flex-1 rounded-sm transition-all cursor-pointer hover:opacity-100",
-                    isSelected ? "opacity-100" : "opacity-60 hover:opacity-85",
+                    "flex-1 rounded-t-md transition-opacity duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
+                    isSelected ? "opacity-100" : "opacity-60 hover:opacity-90",
                   )}
                   style={{
                     height: h,
                     backgroundColor: isSelected ? ringColor : "var(--color-surface-600)",
                   }}
-                  title={`${t.date}: ${t.score}`}
+                  title={label}
                 />
               );
             })}
@@ -386,8 +393,8 @@ function DailyRollupView({
   );
 }
 
-/** Big-value stat cell for the daily rollup. Groups a label (small),
- *  a primary value (large), optional unit, and a DeltaChip beneath. */
+/** Big-value stat cell for the daily rollup — the shared StatTile, so Oura,
+ *  Apple Health and Hevy tiles all match. */
 function PriorityStat({
   label,
   value,
@@ -399,16 +406,7 @@ function PriorityStat({
   unit?: string;
   delta?: React.ReactNode;
 }) {
-  return (
-    <div className="flex flex-col items-center rounded-md bg-surface-800/40 py-2 px-1.5">
-      <span className="text-xs text-surface-300 font-medium">{label}</span>
-      <span className="text-xl tabular-nums font-light text-surface-100 mt-0.5 leading-none">
-        {value}
-        {unit && <span className="text-sm text-surface-500 ml-1">{unit}</span>}
-      </span>
-      {delta && <div className="mt-1">{delta}</div>}
-    </div>
-  );
+  return <StatTile label={label} value={value} unit={unit} delta={delta} />;
 }
 
 /* ── Heart rate helpers ── */
@@ -462,12 +460,12 @@ function HeartRateTooltip({ active, payload }: {
   if (!active || !payload?.length) return null;
   const p = payload[0]!.payload;
   return (
-    <div className="rounded-lg border border-surface-700/60 bg-surface-900/95 backdrop-blur px-3 py-2 shadow-xl">
-      <div className="text-sm text-surface-300 tabular-nums">{formatMinuteAsTime(p.t)}</div>
-      <div className="flex items-baseline gap-2 mt-1">
-        <Heart size={16} className="text-red-400" />
-        <span className="text-xl font-semibold text-surface-100 tabular-nums">{p.bpm}</span>
-        <span className="text-sm text-surface-400">bpm</span>
+    <div className="rounded-lg border border-surface-700/60 bg-surface-850 px-3 py-2 shadow-md shadow-black/30">
+      <div className="text-xs text-surface-300 tabular-nums">{formatMinuteAsTime(p.t)}</div>
+      <div className="flex items-center gap-1.5 mt-1">
+        <Heart size={14} style={{ color: HEALTH_COLORS.heart }} aria-hidden />
+        <span className="text-xl font-medium text-surface-50 tabular-nums leading-none">{p.bpm}</span>
+        <span className="text-xs text-surface-400">bpm</span>
       </div>
     </div>
   );
@@ -583,7 +581,7 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
     <div className="h-full flex flex-col gap-3">
       {/* Date selector */}
       <DateNavHeader
-        icon={<Heart size={20} className="text-red-400" />}
+        icon={<Heart size={16} style={{ color: HEALTH_COLORS.heart }} />}
         label={formatDateLabel(selectedDate)}
         canPrev={canPrev}
         canNext={canNext}
@@ -591,27 +589,12 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
         onNext={goNext}
       />
 
-      {/* Stats: Resting (min), Avg, Peak (max) with delta vs 7-day baseline.
+      {/* Stats: Lowest (min), Avg, Peak (max) with delta vs 7-day baseline.
           For HR, lower is generally calmer/more recovered → higherIsBetter=false. */}
       <div className="grid grid-cols-3 gap-2 flex-shrink-0">
-        <HRStat
-          label="Resting"
-          value={stats.min}
-          baseline={baseline.min}
-          color="text-blue-300"
-        />
-        <HRStat
-          label="Avg"
-          value={stats.avg}
-          baseline={baseline.avg}
-          color="text-surface-100"
-        />
-        <HRStat
-          label="Peak"
-          value={stats.max}
-          baseline={baseline.max}
-          color="text-red-300"
-        />
+        <HRStat label="Lowest" value={stats.min} baseline={baseline.min} />
+        <HRStat label="Avg" value={stats.avg} baseline={baseline.avg} />
+        <HRStat label="Peak" value={stats.max} baseline={baseline.max} />
       </div>
 
       {/* Chart */}
@@ -627,7 +610,7 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
                   <stop offset="100%" stopColor={chart.negative} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+              <CartesianGrid strokeDasharray={chart.gridDash} stroke={chart.grid} vertical={false} />
               <XAxis
                 dataKey="t"
                 type="number"
@@ -698,47 +681,29 @@ function HeartRateView({ data }: { data: NonNullable<WidgetRenderProps["data"]> 
   );
 }
 
-function StatBlock({ label, value, color, unit }: { label: string; value: number | null; color: string; unit?: string }) {
-  return (
-    <div className="flex flex-col items-center rounded-md bg-surface-800/40 py-2 px-1.5">
-      <span className={cn("text-2xl tabular-nums font-light leading-tight", color)}>
-        {value != null ? value : "—"}
-        {value != null && unit && <span className="text-sm text-surface-500 ml-1">{unit}</span>}
-      </span>
-      <span className="text-xs text-surface-300 mt-1 font-medium">{label}</span>
-    </div>
-  );
-}
-
-/** HR-specific stat cell with baseline delta. Color is the big value's tint;
- *  lower is better for resting and avg (parasympathetic recovery), peak is
- *  more ambiguous but we still flag higher-than-baseline as neutral-to-bad. */
+/** HR-specific stat cell with baseline delta. Lower is better for lowest and
+ *  avg (parasympathetic recovery); peak is more ambiguous but we still flag
+ *  higher-than-baseline as neutral-to-bad. */
 function HRStat({
   label,
   value,
   baseline,
-  color,
 }: {
   label: string;
   value: number | null;
   baseline: number | null;
-  color: string;
 }) {
   return (
-    <div className="flex flex-col items-center rounded-md bg-surface-800/40 py-2 px-1.5">
-      <span className="text-xs text-surface-300 font-medium">{label}</span>
-      <span className={cn("text-2xl tabular-nums font-light leading-none mt-0.5", color)}>
-        {value != null ? value : "—"}
-      </span>
-      <div className="mt-1 h-4">
-        <DeltaChip
-          current={value}
-          baseline={baseline}
-          unit="bpm"
-          higherIsBetter={false}
-        />
-      </div>
-    </div>
+    <StatTile
+      label={label}
+      value={value != null ? value : "—"}
+      unit={value != null ? "bpm" : undefined}
+      delta={
+        <div className="h-4">
+          <DeltaChip current={value} baseline={baseline} higherIsBetter={false} suffix="vs 7d" />
+        </div>
+      }
+    />
   );
 }
 
@@ -791,11 +756,11 @@ function SleepStageTooltip({ active, payload }: {
   const label = STAGE_LABEL[stage] ?? "";
   const color = STAGE_COLOR[stage] ?? "var(--color-surface-200)";
   return (
-    <div className="rounded-lg border border-surface-700/60 bg-surface-900/95 backdrop-blur px-3 py-2 shadow-xl">
-      <div className="text-sm text-surface-300 tabular-nums">{formatClockLong(p.t)}</div>
-      <div className="flex items-baseline gap-2 mt-1">
-        <span className="inline-block w-3 h-3 rounded-sm" style={{ background: color }} />
-        <span className="text-lg font-semibold tabular-nums" style={{ color }}>{label}</span>
+    <div className="rounded-lg border border-surface-700/60 bg-surface-850 px-3 py-2 shadow-md shadow-black/30">
+      <div className="text-xs text-surface-300 tabular-nums">{formatClockLong(p.t)}</div>
+      <div className="flex items-center gap-2 mt-1">
+        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: color }} aria-hidden />
+        <span className="text-sm font-semibold text-surface-50">{label}</span>
       </div>
     </div>
   );
@@ -826,37 +791,44 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
     }
   }, [availableDates, selectedDate]);
 
-  // All sessions that map to the selected wake day
-  const sessions = useMemo(
-    () => rows.filter((r) => ((r.date ?? "") as string) === selectedDate),
-    [rows, selectedDate],
-  );
-
-  // Expand each session's hypnogram into {t, stage} points. Each char = 5 min.
-  const points = useMemo<SleepPoint[]>(() => {
-    const all: SleepPoint[] = [];
-    for (const s of sessions) {
-      const phases = (s.sleepPhases ?? "") as string;
-      const startIso = (s.bedtimeStart ?? "") as string;
-      if (!phases || !startIso) continue;
-      const start = new Date(startIso).getTime();
-      if (isNaN(start)) continue;
-      for (let i = 0; i < phases.length; i++) {
-        const n = parseInt(phases[i]!, 10);
-        if (n < 1 || n > 4 || isNaN(n)) continue;
-        all.push({ t: start + i * 5 * 60 * 1000, stage: n as SleepStage });
-      }
-      // Extend the last sample so stepAfter draws its final segment
-      const lastN = parseInt(phases[phases.length - 1] ?? "", 10);
-      if (lastN >= 1 && lastN <= 4) {
-        all.push({ t: start + phases.length * 5 * 60 * 1000, stage: lastN as SleepStage });
+  // The night's primary session. Oura emits one row per sleep period, so a
+  // day can also carry naps / short rests — and `sessions[0]` was often one
+  // of those, making "Total" read 25m on a full night. Use the longest.
+  const summary = useMemo(() => {
+    let best: (typeof rows)[number] | undefined;
+    let bestTotal = -1;
+    for (const r of rows) {
+      if (((r.date ?? "") as string) !== selectedDate) continue;
+      const total = typeof r.totalSleep === "number" ? r.totalSleep : 0;
+      if (total > bestTotal) {
+        best = r;
+        bestTotal = total;
       }
     }
-    return all.sort((a, b) => a.t - b.t);
-  }, [sessions]);
+    return best;
+  }, [rows, selectedDate]);
 
-  // Primary session (for the summary row)
-  const summary = sessions[0];
+  // Expand the primary session's hypnogram into {t, stage} points. Each char
+  // = 5 min. (Plotting naps too stretched the x-axis across the whole day.)
+  const points = useMemo<SleepPoint[]>(() => {
+    const all: SleepPoint[] = [];
+    const phases = (summary?.sleepPhases ?? "") as string;
+    const startIso = (summary?.bedtimeStart ?? "") as string;
+    if (!phases || !startIso) return all;
+    const start = new Date(startIso).getTime();
+    if (isNaN(start)) return all;
+    for (let i = 0; i < phases.length; i++) {
+      const n = parseInt(phases[i]!, 10);
+      if (n < 1 || n > 4 || isNaN(n)) continue;
+      all.push({ t: start + i * 5 * 60 * 1000, stage: n as SleepStage });
+    }
+    // Extend the last sample so stepAfter draws its final segment
+    const lastN = parseInt(phases[phases.length - 1] ?? "", 10);
+    if (lastN >= 1 && lastN <= 4) {
+      all.push({ t: start + phases.length * 5 * 60 * 1000, stage: lastN as SleepStage });
+    }
+    return all;
+  }, [summary]);
 
   const xDomain: [number, number] = useMemo(() => {
     if (points.length === 0) return [0, 1];
@@ -891,13 +863,15 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
     <div className="h-full flex flex-col gap-3">
       {/* Date selector */}
       <DateNavHeader
-        icon={<Moon size={20} className="text-indigo-400" />}
+        icon={<Moon size={16} style={{ color: HEALTH_COLORS.sleep }} />}
         label={selectedDate ? formatDateLabel(selectedDate) : "—"}
         sub={
           summary?.bedtimeStart && summary?.bedtimeEnd
             ? `${formatClockTime(summary.bedtimeStart as string)} → ${formatClockTime(summary.bedtimeEnd as string)}`
             : undefined
         }
+        prevLabel="Previous night"
+        nextLabel="Next night"
         canPrev={canPrev}
         canNext={canNext}
         onPrev={goPrev}
@@ -909,8 +883,8 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
       {summary && (
         <div className="flex items-center justify-center gap-4 flex-shrink-0">
           <div className="flex flex-col items-center">
-            <span className="text-xs text-surface-300 font-medium">Total</span>
-            <span className="text-3xl tabular-nums font-light text-surface-100 leading-none mt-1">
+            <span className="text-xs text-surface-300 font-medium">Total sleep</span>
+            <span className="text-3xl tabular-nums font-light tracking-tight text-surface-50 leading-none mt-1">
               {formatHoursShort(summary.totalSleep as number | null)}
             </span>
             <span className={cn("text-xs mt-1 font-semibold", scoreBand(summary.score as number | null).color)}>
@@ -928,7 +902,6 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
           total={((summary?.totalSleep ?? null) as number | null) ?? 0}
           targetMin={13}
           targetMax={23}
-          color="text-indigo-300"
           bar={SLEEP_STAGE_COLORS.deep}
         />
         <StageStat
@@ -937,14 +910,12 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
           total={((summary?.totalSleep ?? null) as number | null) ?? 0}
           targetMin={20}
           targetMax={25}
-          color="text-purple-300"
           bar={SLEEP_STAGE_COLORS.rem}
         />
         <StageStat
           label="Light"
           hours={((summary?.lightSleep ?? null) as number | null) ?? 0}
           total={((summary?.totalSleep ?? null) as number | null) ?? 0}
-          color="text-blue-300"
           bar={SLEEP_STAGE_COLORS.light}
         />
       </div>
@@ -962,7 +933,7 @@ function SleepStagesView({ data }: { data: NonNullable<WidgetRenderProps["data"]
                   <stop offset="100%" stopColor={chart.accent} stopOpacity={0.55} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+              <CartesianGrid strokeDasharray={chart.gridDash} stroke={chart.grid} vertical={false} />
               {/* Stage lane backgrounds — color-coded horizontal strips so the
                   continuous step line reads as "which stage" at a glance */}
               <ReferenceArea y1={3.5} y2={4.5} fill={STAGE_COLOR[4]} fillOpacity={0.14} strokeOpacity={0} ifOverflow="extendDomain" />

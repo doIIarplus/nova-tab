@@ -39,8 +39,15 @@ export function useWidgetData(config: WidgetConfig) {
           try {
             const table = await resolveDerivedDataset(source.connectorInstanceId);
             return { table: table ?? null, status: "fresh", fetchedAt: null };
-          } catch {
-            return { table: null, status: "empty", fetchedAt: null };
+          } catch (e) {
+            // Surface the reason (missing dataset, circular reference, bad
+            // query) instead of rendering a silent empty widget.
+            return {
+              table: null,
+              status: "error",
+              fetchedAt: null,
+              errorMessage: `Derived dataset: ${e instanceof Error ? e.message : "couldn't be computed"}`,
+            };
           }
         }
 
@@ -74,15 +81,26 @@ export function useWidgetData(config: WidgetConfig) {
     })),
   });
 
-  const pipelineErrorRef = useRef<string | null>(null);
+  // Stable snapshot array: TanStack Query preserves each source's data
+  // identity via structural sharing, so we reuse the previous array whenever
+  // every element is unchanged. The pipeline then re-runs only when a source's
+  // data actually changes (and the memo deps keep a fixed length, which React
+  // requires — spreading a variable number of deps broke when sources were
+  // added or removed).
+  const rawSnapshots = queries.map((q) => q.data);
+  const snapshotsRef = useRef(rawSnapshots);
+  const prevSnapshots = snapshotsRef.current;
+  const snapshots =
+    prevSnapshots.length === rawSnapshots.length &&
+    rawSnapshots.every((s, i) => s === prevSnapshots[i])
+      ? prevSnapshots
+      : rawSnapshots;
+  snapshotsRef.current = snapshots;
 
-  // Stable references: TanStack Query preserves data identity across renders
-  // via structural sharing, so spreading these into the memo deps means the
-  // pipeline only re-executes when a source's data actually changes — not on
-  // every render (a fresh `queries.map(...)` array would never be equal).
-  const snapshots = queries.map((q) => q.data);
-
-  const data = useMemo<DataTable | null>(() => {
+  const { data, pipelineError } = useMemo<{
+    data: DataTable | null;
+    pipelineError: string | null;
+  }>(() => {
     const tables = new Map<string, DataTable>();
     for (let i = 0; i < config.dataSources.length; i++) {
       const source = config.dataSources[i]!;
@@ -94,28 +112,20 @@ export function useWidgetData(config: WidgetConfig) {
     }
 
     if (tables.size === 0 && config.dataSources.length > 0) {
-      pipelineErrorRef.current = null;
-      return null;
+      return { data: null, pipelineError: null };
     }
     if (tables.size === 0) {
-      pipelineErrorRef.current = null;
-      return { fields: {}, rows: [] };
+      return { data: { fields: {}, rows: [] }, pipelineError: null };
     }
 
     try {
-      const result = executePipeline(tables, config.pipeline);
-      pipelineErrorRef.current = null;
-      return result;
+      return { data: executePipeline(tables, config.pipeline), pipelineError: null };
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Unknown pipeline error";
       console.error("[useWidgetData] Pipeline error:", e);
-      pipelineErrorRef.current = msg;
-      return null;
+      return { data: null, pipelineError: msg };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.dataSources, config.pipeline, ...snapshots]);
-
-  const pipelineError = pipelineErrorRef.current;
+  }, [config.dataSources, config.pipeline, snapshots]);
   const isLoading = queries.some((q) => q.isLoading);
   const isFetching = queries.some((q) => q.isFetching);
   const isError =
@@ -142,7 +152,9 @@ export function useWidgetData(config: WidgetConfig) {
           : null,
       )
       .filter((e): e is { message: string; connectorInstanceId: string | undefined } => e !== null),
-    ...(pipelineError ? [{ message: `Pipeline: ${pipelineError}` }] : []),
+    ...(pipelineError
+      ? [{ message: `A transform step failed: ${pipelineError}. Check the widget's query settings.` }]
+      : []),
   ];
 
   // Oldest successful fetch across connector-backed sources, for "Updated Xm
@@ -153,8 +165,12 @@ export function useWidgetData(config: WidgetConfig) {
   }, null);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  // Latest queries without re-creating `refetch` on every render.
+  const queriesRef = useRef(queries);
+  queriesRef.current = queries;
 
   const refetch = useCallback(() => {
+    const queries = queriesRef.current;
     const connectorIds = config.dataSources
       .filter(
         (s) =>
@@ -175,14 +191,19 @@ export function useWidgetData(config: WidgetConfig) {
           new Promise<void>((resolve) => {
             chrome.runtime.sendMessage(
               { type: "REFRESH_CONNECTOR", instanceId: id },
-              () => resolve(),
+              () => {
+                // Swallow "receiving end does not exist" — the storage read
+                // below still refreshes from whatever is cached.
+                void chrome.runtime.lastError;
+                resolve();
+              },
             );
           }),
       ),
     )
       .then(() => Promise.all(queries.map((q) => q.refetch())))
       .finally(() => setIsRefreshing(false));
-  }, [config.dataSources, queries]);
+  }, [config.dataSources]);
 
   const dataStatus = isLoading
     ? ("loading" as const)

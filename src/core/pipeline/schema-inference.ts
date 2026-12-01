@@ -9,6 +9,8 @@ import type {
   ComputedFieldStep,
   WindowFunctionStep,
 } from "@/core/types/transform.js";
+import { aggregationOutputDescriptor } from "./engine.js";
+import { windowOutputDescriptor } from "./window-functions.js";
 
 /**
  * Walk a list of transform steps and infer the output field schema
@@ -56,10 +58,7 @@ export function inferOutputSchema(
           if (fields[f]) next[f] = fields[f];
         }
         for (const agg of s.aggregations) {
-          next[agg.outputField] = {
-            type: "number",
-            label: agg.outputLabel ?? agg.outputField,
-          };
+          next[agg.outputField] = aggregationOutputDescriptor(agg, fields);
         }
         fields = next;
         break;
@@ -69,10 +68,7 @@ export function inferOutputSchema(
         const s = step as AggregateStep;
         const next: Record<string, DataFieldDescriptor> = {};
         for (const agg of s.aggregations) {
-          next[agg.outputField] = {
-            type: "number",
-            label: agg.outputLabel ?? agg.outputField,
-          };
+          next[agg.outputField] = aggregationOutputDescriptor(agg, fields);
         }
         fields = next;
         break;
@@ -84,10 +80,7 @@ export function inferOutputSchema(
           [s.bucketField]: { type: "string", label: s.bucketField },
         };
         for (const agg of s.aggregations) {
-          next[agg.outputField] = {
-            type: "number",
-            label: agg.outputLabel ?? agg.outputField,
-          };
+          next[agg.outputField] = aggregationOutputDescriptor(agg, fields);
         }
         fields = next;
         break;
@@ -106,10 +99,7 @@ export function inferOutputSchema(
         const w = step as WindowFunctionStep;
         fields = {
           ...fields,
-          [w.outputField]: {
-            type: "number",
-            label: w.outputLabel ?? w.outputField,
-          },
+          [w.outputField]: windowOutputDescriptor(w, fields),
         };
         break;
       }

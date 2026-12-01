@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { Trophy, TrendingUp, Sparkles } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { isoDay, formatShort, formatRelative } from "./hevy-shared.js";
+import { isoDay, formatShort, formatRelative, localDayKey, computeExercisePRs } from "./hevy-shared.js";
+import { SectionHeading } from "./health-helpers.js";
 import { EmptyState } from "./EmptyState.js";
 
 /**
@@ -35,72 +36,38 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
   const topN = Number(options.topN ?? 8) || 8;
   const recentDays = Number(options.recentDays ?? 30) || 30;
 
+  // Shared session-level PR walk: `previousBest` is the best of all EARLIER
+  // sessions (it used to include warm-up-ish earlier sets of the same
+  // workout, so "+0.4%" deltas compared a PR against its own session).
   const prs = useMemo<ExercisePR[]>(() => {
     if (!data || data.rows.length === 0) return [];
-    const byExercise = new Map<
-      string,
-      { date: string; e1rm: number; weight: number | null; reps: number | null; unit: string }[]
-    >();
-
-    for (const row of data.rows) {
-      const e1rm = typeof row.estimated1RM === "number" ? row.estimated1RM : null;
-      if (e1rm == null || e1rm <= 0) continue;
-      const exercise = String(row.exerciseTitle ?? "");
-      if (!exercise) continue;
-      const list = byExercise.get(exercise) ?? [];
-      list.push({
-        date: String(row.date ?? ""),
-        e1rm,
-        weight: typeof row.weight === "number" ? row.weight : null,
-        reps: typeof row.reps === "number" ? row.reps : null,
-        unit: String(row.weightUnits ?? "lbs"),
-      });
-      byExercise.set(exercise, list);
-    }
-
+    const { byExercise } = computeExercisePRs(data.rows);
     const out: ExercisePR[] = [];
-    for (const [exercise, sets] of byExercise) {
-      sets.sort((a, b) => a.date.localeCompare(b.date));
-      let bestIdx = 0;
-      for (let i = 1; i < sets.length; i++) {
-        if (sets[i]!.e1rm > sets[bestIdx]!.e1rm) bestIdx = i;
-      }
-      const best = sets[bestIdx]!;
-      let prevBest: number | null = null;
-      for (let i = 0; i < bestIdx; i++) {
-        const v = sets[i]!.e1rm;
-        if (prevBest == null || v > prevBest) prevBest = v;
-      }
+    for (const s of byExercise.values()) {
+      if (!s.current) continue;
       out.push({
-        exercise,
-        best1RM: best.e1rm,
-        bestWeight: best.weight,
-        bestReps: best.reps,
-        bestDate: best.date,
-        previousBest: prevBest,
-        sessions: sets.length,
-        unit: best.unit,
+        exercise: s.exercise,
+        best1RM: s.current.best1RM,
+        bestWeight: s.current.bestWeight,
+        bestReps: s.current.bestReps,
+        bestDate: s.current.bestDate,
+        previousBest: s.current.previousBest,
+        sessions: s.sessions,
+        unit: s.unit,
       });
     }
-
     return out.sort((a, b) => b.best1RM - a.best1RM);
   }, [data]);
 
   // "Recent" = PRs hit within the last `recentDays` days, sorted most recent
-  // first. The user cares a lot more about "what did I just PR?" than
-  // "what's my all-time #5 deadlift?" when they glance at this widget.
+  // first. A lift you've only logged once has no previous best to beat, so
+  // it isn't a PR yet.
   const recentPRs = useMemo<ExercisePR[]>(() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - recentDays);
     const cutoffStr = isoDay(cutoff);
-    // bestDate is a full ISO timestamp (UTC) — compare by local day key so a
-    // late-evening PR isn't shifted across the cutoff by timezone offset.
     return prs
-      .filter((p) => {
-        const d = new Date(p.bestDate);
-        const dayKey = isNaN(d.getTime()) ? p.bestDate.slice(0, 10) : isoDay(d);
-        return dayKey >= cutoffStr;
-      })
+      .filter((p) => p.previousBest != null && localDayKey(p.bestDate) >= cutoffStr)
       .sort((a, b) => b.bestDate.localeCompare(a.bestDate));
   }, [prs, recentDays]);
 
@@ -117,40 +84,35 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden gap-2">
+    <div className="h-full flex flex-col overflow-hidden gap-3">
       {/* Recent PRs banner */}
       {recentPRs.length > 0 && (
-        <div className="flex-shrink-0">
-          <div className="flex items-center gap-2 text-sm text-surface-200 font-semibold pb-1.5">
-            <Sparkles size={16} className="text-emerald-400" />
+        <div className="flex-shrink-0 flex flex-col gap-1.5">
+          <SectionHeading
+            icon={<Sparkles size={14} className="text-success-default" aria-hidden />}
+            meta={`last ${recentDays}d`}
+          >
             Recent PRs
-            <span className="text-xs text-surface-500 font-normal">
-              · last {recentDays}d
-            </span>
-          </div>
+          </SectionHeading>
           <ul className="flex flex-col gap-1">
             {recentPRs.slice(0, 3).map((pr) => (
               <li
                 key={`recent-${pr.exercise}`}
-                className="flex items-center gap-2 rounded-md bg-emerald-900/20 ring-1 ring-emerald-500/20 px-2 py-1.5"
+                className="flex items-center gap-2 rounded-lg bg-success-muted ring-1 ring-success-subtle px-2 py-1.5"
               >
-                <Trophy size={14} className="text-amber-400 fill-amber-400 flex-shrink-0" />
+                <Trophy size={14} className="text-amber-400 fill-amber-400 flex-shrink-0" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm text-surface-100 font-medium truncate">
-                    {pr.exercise}
-                  </div>
-                  <div className="text-xs text-surface-400 tabular-nums">
+                  <div className="text-sm text-surface-100 font-medium truncate">{pr.exercise}</div>
+                  <div className="text-xs text-surface-400 tabular-nums truncate">
                     {pr.bestWeight ?? "—"} {pr.unit} × {pr.bestReps ?? "—"} ·{" "}
-                    <span className="text-emerald-500 font-semibold">
+                    <span className="text-success-default font-semibold">
                       {formatRelative(pr.bestDate)}
                     </span>
                   </div>
                 </div>
-                <div className="text-xl font-semibold text-accent-500 tabular-nums flex-shrink-0">
+                <div className="text-xl font-light text-surface-50 tabular-nums flex-shrink-0 leading-none">
                   {Math.round(pr.best1RM)}
-                  <span className="text-xs text-surface-500 ml-0.5 font-normal">
-                    {pr.unit}
-                  </span>
+                  <span className="text-xs text-surface-400 ml-1">{pr.unit}</span>
                 </div>
               </li>
             ))}
@@ -159,16 +121,14 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
       )}
 
       {/* All-time leaderboard */}
-      <div className="flex flex-col min-h-0 flex-1">
-        <div className="flex items-center gap-2 text-sm text-surface-200 font-semibold pb-1.5 flex-shrink-0">
-          <Trophy size={16} className="text-amber-400" />
-          All-time Records
-        </div>
+      <div className="flex flex-col gap-1.5 min-h-0 flex-1">
+        <SectionHeading icon={<Trophy size={14} className="text-amber-400" aria-hidden />} meta="est. 1RM">
+          All-time records
+        </SectionHeading>
         <div className="flex-1 min-h-0 overflow-auto pr-1">
-          <ol className="space-y-1">
+          <ol>
             {allTime.map((pr, i) => {
-              const delta =
-                pr.previousBest != null ? pr.best1RM - pr.previousBest : null;
+              const delta = pr.previousBest != null ? pr.best1RM - pr.previousBest : null;
               const pctDelta =
                 delta != null && pr.previousBest ? (delta / pr.previousBest) * 100 : null;
               return (
@@ -180,24 +140,22 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
                     {i + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm text-surface-100 font-medium truncate">
-                      {pr.exercise}
-                    </div>
-                    <div className="text-xs text-surface-300 tabular-nums mt-0.5">
+                    <div className="text-sm text-surface-100 font-medium truncate">{pr.exercise}</div>
+                    <div className="text-xs text-surface-300 tabular-nums mt-0.5 truncate">
                       {pr.bestWeight ?? "—"} {pr.unit} × {pr.bestReps ?? "—"}
-                      <span className="text-surface-500"> · {formatShort(pr.bestDate)}</span>
+                      <span className="text-surface-400" title={formatShort(pr.bestDate)}>
+                        {" "}· {formatRelative(pr.bestDate)}
+                      </span>
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <div className="text-xl font-semibold text-accent-500 tabular-nums leading-none">
+                    <div className="text-xl font-light text-surface-50 tabular-nums leading-none">
                       {Math.round(pr.best1RM)}
-                      <span className="text-xs text-surface-500 ml-1 font-normal">
-                        {pr.unit}
-                      </span>
+                      <span className="text-xs text-surface-400 ml-1">{pr.unit}</span>
                     </div>
                     {delta != null && delta > 0 && pctDelta != null && (
-                      <div className="flex items-center justify-end gap-1 text-xs text-emerald-400 tabular-nums mt-1 font-medium">
-                        <TrendingUp size={12} />+{pctDelta.toFixed(1)}%
+                      <div className="flex items-center justify-end gap-0.5 text-xs text-success-default tabular-nums mt-1 font-medium">
+                        <TrendingUp size={12} aria-hidden />+{pctDelta.toFixed(1)}%
                       </div>
                     )}
                   </div>
@@ -210,4 +168,3 @@ export function HevyPRTracker({ data, options }: WidgetRenderProps) {
     </div>
   );
 }
-

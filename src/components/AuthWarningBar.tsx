@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useConnectorStore, getStoredData } from "@/stores/connector-store.js";
@@ -15,6 +15,12 @@ interface BrokenInstance {
 }
 
 const DATA_PREFIX = "data:";
+
+const actionButton = cn(
+  "flex items-center gap-1 h-7 px-2.5 rounded-md text-xs font-medium",
+  "text-danger-default bg-danger-muted ring-1 ring-danger-subtle hover:bg-danger-default/25 disabled:opacity-50",
+  "transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
+);
 const DISMISS_KEY = "nova-auth-warning-dismissed";
 
 function readDismissed(): Set<string> {
@@ -42,8 +48,12 @@ export function AuthWarningBar() {
   // Dismissals persist across tab opens; a dismissal is cleared once the
   // connector recovers, so a future auth break alerts again.
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(readDismissed);
+  // Storage changes arrive in bursts; only the newest scan may commit, so a
+  // slow older scan can't overwrite fresher results.
+  const scanRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const scan = ++scanRef.current;
     const next: BrokenInstance[] = [];
     for (const inst of instances) {
       if (!inst.enabled) continue;
@@ -60,6 +70,7 @@ export function AuthWarningBar() {
         errorMessage: entry.lastError?.message,
       });
     }
+    if (scan !== scanRef.current) return;
     setBroken(next);
     setDismissedIds((prev) => {
       const brokenIds = new Set(next.map((b) => b.instance.instanceId));
@@ -113,7 +124,9 @@ export function AuthWarningBar() {
       addToast(`Reconnected ${b.instance.displayName}`, "success");
     } catch (e) {
       addToast(
-        e instanceof Error ? `Reconnect failed: ${e.message}` : "Reconnect failed",
+        e instanceof Error
+          ? `Couldn't reconnect ${b.instance.displayName} — ${e.message}`
+          : `Couldn't reconnect ${b.instance.displayName} — try again`,
         "error",
       );
     } finally {
@@ -127,37 +140,34 @@ export function AuthWarningBar() {
   return (
     <div
       role="alert"
-      className="mx-2 mt-2 mb-3 rounded-xl bg-red-950/40 border border-red-500/40 backdrop-blur-md shadow-lg"
+      className="mx-2 mt-2 mb-3 rounded-xl bg-surface-900/90 ring-1 ring-danger-subtle backdrop-blur-md"
+      style={{ fontSize: "16px" }}
     >
-      <div className="flex items-start gap-3 p-3">
-        <AlertTriangle size={20} className="text-red-400 shrink-0 mt-0.5" />
+      <div className="flex items-start gap-3 p-3 rounded-xl bg-danger-muted">
+        <AlertTriangle size={20} className="text-danger-default shrink-0 mt-0.5" aria-hidden />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-red-100">
+          <p className="text-sm font-medium text-surface-50">
             {visible.length === 1
               ? "1 connector signed out"
               : `${visible.length} connectors signed out`}
           </p>
-          <p className="text-xs text-red-200/80 mt-0.5">
+          <p className="text-sm text-surface-300 mt-0.5">
             Reconnect to resume fetching data.
           </p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {visible.map((b) => (
               <li
                 key={b.instance.instanceId}
-                className="flex items-center gap-2 px-2 py-1 rounded-lg bg-red-900/30 border border-red-500/20"
+                className="flex items-center gap-2 pl-2.5 pr-1 py-1 rounded-lg bg-surface-900/70 ring-1 ring-danger-subtle"
               >
-                <span className="text-sm text-red-100 truncate max-w-[200px]">
+                <span className="text-sm text-surface-100 truncate max-w-[200px]">
                   {b.instance.displayName}
                 </span>
                 {b.isGoogleOAuth ? (
                   <button
                     onClick={() => handleReconnect(b)}
                     disabled={reconnectingId === b.instance.instanceId}
-                    className={cn(
-                      "flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium",
-                      "text-red-50 bg-red-500/40 hover:bg-red-500/60 disabled:opacity-50",
-                      "transition-colors cursor-pointer",
-                    )}
+                    className={actionButton}
                   >
                     <RefreshCw
                       size={12}
@@ -165,7 +175,7 @@ export function AuthWarningBar() {
                         reconnectingId === b.instance.instanceId ? "animate-spin" : ""
                       }
                     />
-                    {reconnectingId === b.instance.instanceId ? "…" : "Reconnect"}
+                    {reconnectingId === b.instance.instanceId ? "Reconnecting…" : "Reconnect"}
                   </button>
                 ) : (
                   <button
@@ -176,11 +186,7 @@ export function AuthWarningBar() {
                         }),
                       )
                     }
-                    className={cn(
-                      "flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium",
-                      "text-red-50 bg-red-500/40 hover:bg-red-500/60",
-                      "transition-colors cursor-pointer",
-                    )}
+                    className={actionButton}
                   >
                     Fix
                   </button>
@@ -194,10 +200,11 @@ export function AuthWarningBar() {
                       return n;
                     })
                   }
-                  aria-label="Dismiss"
-                  className="p-0.5 text-red-300/60 hover:text-red-100 transition-colors cursor-pointer"
+                  aria-label={`Dismiss warning for ${b.instance.displayName}`}
+                  title="Dismiss"
+                  className="p-1 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
                 >
-                  <X size={12} />
+                  <X size={14} />
                 </button>
               </li>
             ))}

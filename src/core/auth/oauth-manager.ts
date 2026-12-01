@@ -198,8 +198,8 @@ async function exchangeRefreshToken(
     body: new URLSearchParams(params).toString(),
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Refresh token exchange failed (${res.status}): ${text}`);
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(`Refresh token exchange failed (${res.status}): ${body?.error ?? res.statusText}`);
   }
   return (await res.json()) as GoogleTokenResponse;
 }
@@ -301,9 +301,9 @@ export async function refreshGoogleAccessTokenWithRefreshToken(
         : undefined,
     };
   } catch (e) {
+    // No account email in logs — console output ends up in bug reports.
     console.warn("[Nova Tab] Refresh-token exchange failed", {
       instanceId: credential.connectorInstanceId,
-      accountEmail: credential.accountEmail,
       error: e instanceof Error ? e.message : String(e),
     });
     return null;
@@ -340,7 +340,6 @@ export async function refreshGoogleAccessTokenSilent(
     const msg = e instanceof Error ? e.message : String(e);
     console.warn("[Nova Tab] Silent Google refresh failed", {
       instanceId: credential.connectorInstanceId,
-      accountEmail: credential.accountEmail,
       scopes,
       error: msg,
     });

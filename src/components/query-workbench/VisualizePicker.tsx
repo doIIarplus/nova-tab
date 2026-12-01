@@ -68,34 +68,40 @@ export function VisualizePicker({ aggregations, fields, onChange }: VisualizePic
           <select
             value={agg.operation}
             onChange={(e) => updateAgg(idx, { operation: e.target.value as AggregationDef["operation"] })}
-            className="bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            aria-label={`Aggregation ${idx + 1} function`}
+            className="bg-surface-800 border border-surface-700 rounded-md px-2 h-8 text-sm text-surface-100 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30 font-mono"
           >
             {ALL_OPS.map((op) => (
               <option key={op.value} value={op.value}>{op.label}</option>
             ))}
           </select>
-          <span className="text-xs text-surface-500">of</span>
+          <span className="text-xs text-surface-400">of</span>
           <select
             value={agg.sourceField}
             onChange={(e) => updateAgg(idx, { sourceField: e.target.value })}
-            className="flex-1 bg-surface-800 border border-surface-700/50 rounded-md px-2 py-1 text-xs text-surface-300 font-mono focus:outline-none focus:ring-1 focus:ring-accent-500/50"
+            aria-label={`Aggregation ${idx + 1} field`}
+            className="flex-1 min-w-0 bg-surface-800 border border-surface-700 rounded-md px-2 h-8 text-sm text-surface-100 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
           >
             {fieldKeys.map((f) => (
               <option key={f} value={f}>{fields[f]?.label ?? f}</option>
             ))}
           </select>
+          <span className="text-xs text-surface-500 font-mono truncate max-w-[140px]" title="Output column name">
+            → {agg.outputField}
+          </span>
           <button
             onClick={() => removeAgg(idx)}
-            className="text-surface-600 hover:text-red-400 transition-colors cursor-pointer p-0.5"
+            aria-label={`Remove aggregation ${idx + 1}`}
+            className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-surface-500 hover:text-danger-default hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
           >
-            <X size={12} />
+            <X size={14} />
           </button>
         </div>
       ))}
       <button
         onClick={addAgg}
         disabled={fieldKeys.length === 0}
-        className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+        className="self-start flex items-center gap-1 h-7 px-1.5 -ml-1.5 rounded-lg text-xs font-medium text-accent-400 hover:bg-accent-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
       >
         <Plus size={12} />
         Add aggregation

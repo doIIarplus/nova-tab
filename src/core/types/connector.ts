@@ -353,6 +353,14 @@ export interface FetchError {
    * Most relevant for `"RATE_LIMITED"` errors.
    */
   retryAfterMs?: number;
+
+  /**
+   * Original technical detail (HTTP status line, exception text) kept for
+   * debugging surfaces such as the Data Explorer. The service worker rewrites
+   * `message` into user-facing copy before storing and moves the raw text
+   * here, so UI should show `message` and only offer `detail` on demand.
+   */
+  detail?: string;
 }
 
 /**

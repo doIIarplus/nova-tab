@@ -12,6 +12,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { cn } from "@/lib/cn.js";
+import { buttonClass, iconButtonClass } from "@/components/ui/button-styles.js";
+import { useToastStore } from "@/stores/toast-store.js";
 import {
   getPageLockConfig,
   setPageLockConfig,
@@ -51,10 +53,13 @@ export function PageLockSetupModal({
 }: PageLockSetupModalProps) {
   const updatePage = usePageStore((s) => s.updatePage);
   const lock = usePageSecurityStore((s) => s.lock);
+  const unlock = usePageSecurityStore((s) => s.unlock);
+  const addToast = useToastStore((s) => s.addToast);
 
   const [step, setStep] = useState<Step>("choose");
   const [existingConfig, setExistingConfig] = useState<PageLockConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   // PIN state
   const [pin, setPin] = useState("");
@@ -84,12 +89,23 @@ export function PageLockSetupModal({
   const [removeError, setRemoveError] = useState("");
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const pinConfirmRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    getPageLockConfig(pageId).then((c) => {
-      setExistingConfig(c);
-      setLoading(false);
-    });
+    let cancelled = false;
+    getPageLockConfig(pageId)
+      .then((c) => {
+        if (!cancelled) setExistingConfig(c);
+      })
+      .catch(() => {
+        // Unreadable config (e.g. vault locked) — fall through to "choose";
+        // the modal used to stay invisible forever here.
+        if (!cancelled) setExistingConfig(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [pageId]);
 
   useEffect(() => {
@@ -159,10 +175,13 @@ export function PageLockSetupModal({
     setTotpSecret(secret.base32);
     setTotpUri(uri);
     try {
+      // Authenticator apps scan dark-on-light reliably; the old light-gray on
+      // transparent code vanished in light mode and failed on many scanners.
+      // (QR module colors, not UI styling — the PNG needs literal colors.)
       const url = await QRCode.toDataURL(uri, {
         width: 200,
         margin: 2,
-        color: { dark: "#e2e8f0", light: "#00000000" },
+        color: { dark: "#000000", light: "#ffffff" },
       });
       setQrDataUrl(url);
     } catch {
@@ -191,17 +210,34 @@ export function PageLockSetupModal({
     }
   };
 
+  /** Persist the config, then keep the page open for this session — you
+   *  just proved you know the code, and the "done" copy promises a prompt
+   *  only after Chrome restarts (or "Lock now"). */
+  const persistLock = async (config: PageLockConfig) => {
+    setSaving(true);
+    try {
+      await setPageLockConfig(config);
+      updatePage(pageId, { lockType: config.lockType });
+      await unlock(pageId);
+      setStep("done");
+    } catch (e) {
+      addToast(
+        `Couldn't save the lock — ${e instanceof Error ? e.message : "try again"}`,
+        "error",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveTotpLock = async () => {
     const hashed = await hashRecoveryCodes(recoveryCodes);
-    const config: PageLockConfig = {
+    await persistLock({
       pageId,
       lockType: "totp",
       totpSecret,
       recoveryCodes: hashed,
-    };
-    await setPageLockConfig(config);
-    updatePage(pageId, { lockType: "totp" } as any);
-    setStep("done");
+    });
   };
 
   const savePinLock = async () => {
@@ -214,14 +250,11 @@ export function PageLockSetupModal({
       return;
     }
     const hash = await sha256(pin);
-    const config: PageLockConfig = {
+    await persistLock({
       pageId,
       lockType: "pin",
       pinHash: hash,
-    };
-    await setPageLockConfig(config);
-    updatePage(pageId, { lockType: "pin" } as any);
-    setStep("done");
+    });
   };
 
   const handleRemoveLock = async () => {
@@ -251,14 +284,19 @@ export function PageLockSetupModal({
 
     await deletePageLockConfig(pageId);
     await lock(pageId);
-    updatePage(pageId, { lockType: undefined } as any);
+    updatePage(pageId, { lockType: undefined });
+    addToast(`Lock removed from “${pageName}”`, "info");
     onClose();
   };
 
   const copyToClipboard = async (text: string, setCopied: (v: boolean) => void) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      addToast("Couldn't copy — select the text and copy it manually", "error");
+    }
   };
 
   if (loading) return null;
@@ -266,7 +304,7 @@ export function PageLockSetupModal({
   return (
     <DialogOverlay onClose={onClose} label="Page lock setup" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ fontSize: "16px" }}>
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-surface-900 border border-surface-700/50 rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 max-h-[90vh] overflow-y-auto">
+      <div className="relative bg-surface-900 ring-1 ring-surface-700/50 rounded-xl shadow-2xl shadow-black/60 p-6 w-full max-w-sm mx-4 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center gap-3 mb-5">
           {step !== "choose" && step !== "done" && (
@@ -278,20 +316,21 @@ export function PageLockSetupModal({
                   setStep("choose");
                 else if (step === "recovery-codes") setStep("totp-verify");
               }}
-              className="p-1 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer"
+              aria-label="Back"
+              className={iconButtonClass("-ml-1.5")}
             >
               <ArrowLeft size={16} />
             </button>
           )}
-          <h3 className="text-base font-medium text-surface-100">
-            {step === "choose" && "Page Security"}
-            {step === "verify-current" && "Verify Current Lock"}
-            {step === "pin-set" && "Set PIN"}
-            {step === "totp-scan" && "Scan QR Code"}
-            {step === "totp-verify" && "Verify Setup"}
-            {step === "recovery-codes" && "Recovery Codes"}
-            {step === "remove-auth" && "Remove Lock"}
-            {step === "done" && "Lock Enabled"}
+          <h3 className="text-lg font-semibold text-surface-50">
+            {step === "choose" && "Page lock"}
+            {step === "verify-current" && "Verify current lock"}
+            {step === "pin-set" && "Set a PIN"}
+            {step === "totp-scan" && "Scan QR code"}
+            {step === "totp-verify" && "Verify setup"}
+            {step === "recovery-codes" && "Recovery codes"}
+            {step === "remove-auth" && "Remove lock"}
+            {step === "done" && "Lock enabled"}
           </h3>
         </div>
 
@@ -320,27 +359,27 @@ export function PageLockSetupModal({
 
             <button
               onClick={() => startChangeLock("pin")}
-              className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left"
+              className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 ring-1 ring-surface-700/50 hover:ring-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
             >
               <div className="w-9 h-9 rounded-lg bg-surface-700/50 flex items-center justify-center">
                 <KeyRound size={16} className="text-surface-300" />
               </div>
               <div>
-                <div className="text-sm text-surface-200 font-medium">PIN Code</div>
-                <div className="text-xs text-surface-500">4-6 digit numeric code</div>
+                <div className="text-sm text-surface-200 font-medium">PIN code</div>
+                <div className="text-xs text-surface-400">4–6 digit numeric code</div>
               </div>
             </button>
 
             <button
               onClick={() => startChangeLock("totp")}
-              className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 border border-surface-700/50 hover:border-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left"
+              className="w-full flex items-center gap-3 p-3 rounded-xl bg-surface-800/50 ring-1 ring-surface-700/50 hover:ring-surface-600/50 hover:bg-surface-800 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
             >
               <div className="w-9 h-9 rounded-lg bg-surface-700/50 flex items-center justify-center">
                 <Smartphone size={16} className="text-surface-300" />
               </div>
               <div>
-                <div className="text-sm text-surface-200 font-medium">Authenticator App</div>
-                <div className="text-xs text-surface-500">Authy, Google Authenticator, etc.</div>
+                <div className="text-sm text-surface-200 font-medium">Authenticator app</div>
+                <div className="text-xs text-surface-400">Authy, Google Authenticator, and similar</div>
               </div>
             </button>
 
@@ -349,14 +388,14 @@ export function PageLockSetupModal({
                 <div className="h-px bg-surface-700/50 my-3" />
                 <button
                   onClick={() => setStep("remove-auth")}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-colors cursor-pointer text-left"
+                  className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-danger-muted ring-1 ring-transparent hover:ring-danger-subtle transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-red-500/10 flex items-center justify-center">
-                    <ShieldOff size={16} className="text-red-400" />
+                  <div className="w-9 h-9 rounded-lg bg-danger-muted flex items-center justify-center">
+                    <ShieldOff size={16} className="text-danger-default" />
                   </div>
                   <div>
-                    <div className="text-sm text-red-400 font-medium">Remove Lock</div>
-                    <div className="text-xs text-surface-500">Requires current code to remove</div>
+                    <div className="text-sm text-danger-default font-medium">Remove lock</div>
+                    <div className="text-xs text-surface-400">Requires the current code</div>
                   </div>
                 </button>
               </>
@@ -367,7 +406,7 @@ export function PageLockSetupModal({
         {/* Verify current lock before changing */}
         {step === "verify-current" && existingConfig && (
           <div className="space-y-3">
-            <p className="text-xs text-surface-500">
+            <p className="text-sm text-surface-400">
               Enter your current {existingConfig.lockType === "pin" ? "PIN" : "authenticator code"} to change the lock.
             </p>
             <input
@@ -381,11 +420,12 @@ export function PageLockSetupModal({
               }}
               onKeyDown={(e) => e.key === "Enter" && handleVerifyCurrent()}
               placeholder={existingConfig.lockType === "pin" ? "Enter PIN" : "6-digit code"}
-              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-500 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
               autoComplete="off"
+              aria-label={existingConfig.lockType === "pin" ? "Current PIN" : "Current authenticator code"}
             />
             {verifyCurrentError && (
-              <div className="flex items-center gap-1.5 text-xs text-red-400">
+              <div role="alert" className="flex items-center gap-1.5 text-xs text-danger-default">
                 <AlertCircle size={12} />
                 <span>{verifyCurrentError}</span>
               </div>
@@ -393,7 +433,7 @@ export function PageLockSetupModal({
             <button
               onClick={handleVerifyCurrent}
               disabled={!verifyCurrentCode}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className={buttonClass("primary", "md", "w-full")}
             >
               Verify
             </button>
@@ -403,7 +443,7 @@ export function PageLockSetupModal({
         {/* PIN setup */}
         {step === "pin-set" && (
           <div className="space-y-3">
-            <p className="text-xs text-surface-500 mb-3">
+            <p className="text-sm text-surface-400 mb-3">
               Choose a 4-6 digit PIN for this page.
             </p>
             <input
@@ -415,11 +455,17 @@ export function PageLockSetupModal({
                 setPin(e.target.value.replace(/\D/g, "").slice(0, 6));
                 setPinError("");
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && pin.length >= 4) pinConfirmRef.current?.focus();
+              }}
               placeholder="Enter PIN"
-              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              aria-label="New PIN"
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-500 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
               autoComplete="off"
             />
             <input
+              ref={pinConfirmRef}
+              aria-label="Confirm PIN"
               type="password"
               inputMode="numeric"
               value={pinConfirm}
@@ -429,21 +475,21 @@ export function PageLockSetupModal({
               }}
               onKeyDown={(e) => e.key === "Enter" && savePinLock()}
               placeholder="Confirm PIN"
-              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-500 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
               autoComplete="off"
             />
             {pinError && (
-              <div className="flex items-center gap-1.5 text-xs text-red-400">
+              <div role="alert" className="flex items-center gap-1.5 text-xs text-danger-default">
                 <AlertCircle size={12} />
                 <span>{pinError}</span>
               </div>
             )}
             <button
               onClick={savePinLock}
-              disabled={pin.length < 4 || !pinConfirm}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              disabled={pin.length < 4 || !pinConfirm || saving}
+              className={buttonClass("primary", "md", "w-full")}
             >
-              Set PIN
+              {saving ? "Saving…" : "Set PIN"}
             </button>
           </div>
         )}
@@ -451,36 +497,37 @@ export function PageLockSetupModal({
         {/* TOTP scan */}
         {step === "totp-scan" && (
           <div className="space-y-4">
-            <p className="text-xs text-surface-500">
+            <p className="text-sm text-surface-400">
               Scan this QR code with your authenticator app (Authy, Google Authenticator, etc.)
             </p>
 
             {qrDataUrl && (
               <div className="flex justify-center py-2">
-                <div className="bg-surface-800 rounded-xl p-3 border border-surface-700/50">
-                  <img src={qrDataUrl} alt="TOTP QR Code" width={180} height={180} />
+                <div className="bg-white rounded-xl p-2 ring-1 ring-surface-700/50">
+                  <img src={qrDataUrl} alt="QR code for your authenticator app" width={180} height={180} />
                 </div>
               </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="text-xs text-surface-500">Or enter this key manually:</label>
+              <p className="text-xs text-surface-400">Or enter this key manually:</p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 px-3 py-2 rounded-lg bg-surface-800 border border-surface-700/50 text-xs text-surface-300 font-mono break-all select-all">
                   {totpSecret}
                 </code>
                 <button
                   onClick={() => copyToClipboard(totpSecret, setSecretCopied)}
-                  className="p-2 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-surface-200 transition-colors cursor-pointer shrink-0"
+                  aria-label={secretCopied ? "Key copied" : "Copy key"}
+                  className={iconButtonClass("p-2 shrink-0")}
                 >
-                  {secretCopied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
+                  {secretCopied ? <Check size={14} className="text-success-default" /> : <Copy size={14} />}
                 </button>
               </div>
             </div>
 
             <button
               onClick={() => setStep("totp-verify")}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              className={buttonClass("primary", "md", "w-full")}
             >
               Next
               <ArrowRight size={14} />
@@ -491,7 +538,7 @@ export function PageLockSetupModal({
         {/* TOTP verify */}
         {step === "totp-verify" && (
           <div className="space-y-3">
-            <p className="text-xs text-surface-500">
+            <p className="text-sm text-surface-400">
               Enter the 6-digit code from your authenticator app to confirm setup.
             </p>
             <input
@@ -505,11 +552,12 @@ export function PageLockSetupModal({
               }}
               onKeyDown={(e) => e.key === "Enter" && verifyTotp()}
               placeholder="000000"
-              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              aria-label="6-digit code"
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-accent-500/50"
               autoComplete="off"
             />
             {totpError && (
-              <div className="flex items-center gap-1.5 text-xs text-red-400">
+              <div role="alert" className="flex items-center gap-1.5 text-xs text-danger-default">
                 <AlertCircle size={12} />
                 <span>{totpError}</span>
               </div>
@@ -517,7 +565,7 @@ export function PageLockSetupModal({
             <button
               onClick={verifyTotp}
               disabled={verifyCode.length !== 6}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className={buttonClass("primary", "md", "w-full")}
             >
               Verify
             </button>
@@ -527,13 +575,13 @@ export function PageLockSetupModal({
         {/* Recovery codes */}
         {step === "recovery-codes" && (
           <div className="space-y-4">
-            <p className="text-xs text-surface-500">
+            <p className="text-sm text-surface-400">
               Save these recovery codes somewhere safe. Each can be used once if you lose access to your authenticator app.
             </p>
 
             <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-surface-800 border border-surface-700/50">
               {recoveryCodes.map((code, i) => (
-                <code key={i} className="text-xs font-mono text-surface-300 text-center py-1">
+                <code key={i} className="text-sm font-mono text-surface-200 text-center py-1 tabular-nums">
                   {code}
                 </code>
               ))}
@@ -543,12 +591,12 @@ export function PageLockSetupModal({
               onClick={() =>
                 copyToClipboard(recoveryCodes.join("\n"), setCodesCopied)
               }
-              className="w-full py-2 rounded-lg text-xs text-surface-400 hover:text-surface-200 hover:bg-surface-800 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              className={buttonClass("ghost", "sm", "w-full")}
             >
               {codesCopied ? (
                 <>
-                  <Check size={12} className="text-green-400" />
-                  Copied!
+                  <Check size={12} className="text-success-default" />
+                  Copied
                 </>
               ) : (
                 <>
@@ -558,22 +606,22 @@ export function PageLockSetupModal({
               )}
             </button>
 
-            <label className="flex items-center gap-2 text-xs text-surface-400 cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={savedAck}
                 onChange={(e) => setSavedAck(e.target.checked)}
-                className="rounded accent-accent-500"
+                className="rounded-md accent-accent-500"
               />
               I have saved these recovery codes
             </label>
 
             <button
               onClick={saveTotpLock}
-              disabled={!savedAck}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              disabled={!savedAck || saving}
+              className={buttonClass("primary", "md", "w-full")}
             >
-              Enable Lock
+              {saving ? "Saving…" : "Enable lock"}
             </button>
           </div>
         )}
@@ -581,7 +629,7 @@ export function PageLockSetupModal({
         {/* Remove lock */}
         {step === "remove-auth" && existingConfig && (
           <div className="space-y-3">
-            <p className="text-xs text-surface-500">
+            <p className="text-sm text-surface-400">
               Enter your {existingConfig.lockType === "pin" ? "PIN" : "authenticator code"} to remove the lock from this page.
             </p>
             <input
@@ -595,11 +643,12 @@ export function PageLockSetupModal({
               }}
               onKeyDown={(e) => e.key === "Enter" && handleRemoveLock()}
               placeholder={existingConfig.lockType === "pin" ? "Enter PIN" : "6-digit code"}
-              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-600 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
+              className="w-full px-4 py-3 rounded-xl bg-surface-800 border border-surface-700/50 text-center text-lg tracking-[0.3em] font-mono text-surface-100 placeholder:text-surface-500 placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-accent-500/50"
               autoComplete="off"
+              aria-label={existingConfig.lockType === "pin" ? "Current PIN" : "Current authenticator code"}
             />
             {removeError && (
-              <div className="flex items-center gap-1.5 text-xs text-red-400">
+              <div role="alert" className="flex items-center gap-1.5 text-xs text-danger-default">
                 <AlertCircle size={12} />
                 <span>{removeError}</span>
               </div>
@@ -607,9 +656,9 @@ export function PageLockSetupModal({
             <button
               onClick={handleRemoveLock}
               disabled={!removeCode}
-              className="w-full py-2.5 rounded-xl text-sm font-medium bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className={buttonClass("danger", "md", "w-full")}
             >
-              Remove Lock
+              Remove lock
             </button>
           </div>
         )}
@@ -617,19 +666,21 @@ export function PageLockSetupModal({
         {/* Done */}
         {step === "done" && (
           <div className="flex flex-col items-center gap-4 py-4">
-            <div className="w-14 h-14 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center">
-              <Lock size={20} className="text-green-400" />
+            <div className="w-14 h-14 rounded-full bg-success-muted ring-1 ring-success-subtle flex items-center justify-center">
+              <Lock size={20} className="text-success-default" />
             </div>
             <div className="text-center">
               <p className="text-sm text-surface-200 font-medium">Page locked</p>
               <p className="text-sm text-surface-400 mt-1">
-                {pageName} is now hidden behind a prompt. You'll need to
-                authenticate when switching to this page after restarting Chrome.
+                {pageName} stays open for now. After Chrome restarts — or when
+                you choose “Lock now” from the page menu — it will ask for your
+                code.
               </p>
             </div>
             <button
               onClick={onClose}
-              className="px-6 py-2 rounded-xl text-sm font-medium bg-accent-500/20 text-accent-400 hover:bg-accent-500/30 transition-colors cursor-pointer"
+              autoFocus
+              className={buttonClass("primary")}
             >
               Done
             </button>

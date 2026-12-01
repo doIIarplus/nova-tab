@@ -84,6 +84,9 @@ export class OpenMeteoConnector extends BaseConnector {
       precipProbability: { type: "number", label: "Precip Probability %" },
       windSpeed: { type: "number", label: "Wind Speed" },
       windDirection: { type: "number", label: "Wind Direction (°)" },
+      currentWindSpeed: { type: "number", label: "Current Wind Speed" },
+      currentWindDirection: { type: "number", label: "Current Wind Direction (°)" },
+      windUnit: { type: "string", label: "Wind Unit" },
       uvIndex: { type: "number", label: "UV Index" },
       weatherCode: { type: "number", label: "Weather Code" },
       weatherDescription: { type: "string", label: "Conditions" },
@@ -106,8 +109,11 @@ export class OpenMeteoConnector extends BaseConnector {
     const units = (options.units as string) ?? "fahrenheit";
     const forecastDays = parseInt(options.forecastDays as string, 10) || 7;
 
-    if (isNaN(lat) || isNaN(lon)) {
-      return this.error("CONFIG_INVALID", "Valid latitude and longitude are required");
+    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return this.error(
+        "CONFIG_INVALID",
+        "Enter a latitude between -90 and 90 and a longitude between -180 and 180 in Connectors.",
+      );
     }
 
     try {
@@ -126,36 +132,56 @@ export class OpenMeteoConnector extends BaseConnector {
 
       const res = await fetch(url.toString());
       if (!res.ok) {
+        // Open-Meteo explains bad requests in { error: true, reason }
+        const body = (await res.json().catch(() => null)) as { reason?: string } | null;
+        if (res.status === 429) return this.error("RATE_LIMITED", "Rate limit exceeded");
+        if (res.status === 400 && body?.reason) {
+          return this.error("CONFIG_INVALID", `Open-Meteo couldn't use these settings: ${body.reason}`);
+        }
         return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`);
       }
 
       const json = await res.json();
-      const current = json.current;
+      const current = json.current ?? {};
       const daily = json.daily;
+      if (!daily || !Array.isArray(daily.time)) {
+        return this.error("API_ERROR", "Unexpected response format");
+      }
+      const at = (key: string, i: number): number | null => {
+        const v = daily[key]?.[i];
+        return typeof v === "number" ? v : null;
+      };
 
       const records: Record<string, string | number | boolean | null>[] = [];
       const tempUnitMarker = tempUnit === "fahrenheit" ? "F" : "C";
 
+      const num = (v: unknown): number | null => (typeof v === "number" ? v : null);
       for (let i = 0; i < daily.time.length; i++) {
-        const code = daily.weather_code[i] ?? 0;
+        const isToday = i === 0;
+        const code = at("weather_code", i) ?? 0;
         records.push({
           date: daily.time[i],
           location: locationName,
-          tempMax: daily.temperature_2m_max[i],
-          tempMin: daily.temperature_2m_min[i],
-          tempCurrent: i === 0 ? current.temperature_2m : null,
-          feelsLike: i === 0 ? current.apparent_temperature : null,
-          humidity: i === 0 ? current.relative_humidity_2m : null,
-          precipitation: daily.precipitation_sum[i],
-          precipProbability: daily.precipitation_probability_max[i],
-          windSpeed: daily.wind_speed_10m_max[i],
-          windDirection: daily.wind_direction_10m_dominant[i],
-          uvIndex: daily.uv_index_max[i],
+          tempMax: at("temperature_2m_max", i),
+          tempMin: at("temperature_2m_min", i),
+          tempCurrent: isToday ? num(current.temperature_2m) : null,
+          feelsLike: isToday ? num(current.apparent_temperature) : null,
+          humidity: isToday ? num(current.relative_humidity_2m) : null,
+          precipitation: at("precipitation_sum", i),
+          precipProbability: at("precipitation_probability_max", i),
+          // Daily maximum / dominant direction
+          windSpeed: at("wind_speed_10m_max", i),
+          windDirection: at("wind_direction_10m_dominant", i),
+          // Right-now wind for the today row (already fetched in `current`)
+          currentWindSpeed: isToday ? num(current.wind_speed_10m) : null,
+          currentWindDirection: isToday ? num(current.wind_direction_10m) : null,
+          windUnit: windUnit === "kmh" ? "km/h" : "mph",
+          uvIndex: at("uv_index_max", i),
           weatherCode: code,
           weatherDescription: WMO_CODES[code] ?? "Unknown",
-          sunrise: daily.sunrise[i],
-          sunset: daily.sunset[i],
-          isDay: i === 0 ? !!current.is_day : null,
+          sunrise: daily.sunrise?.[i] ?? null,
+          sunset: daily.sunset?.[i] ?? null,
+          isDay: isToday && current.is_day != null ? !!current.is_day : null,
           tempUnit: tempUnitMarker,
         });
       }

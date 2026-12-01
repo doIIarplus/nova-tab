@@ -2,12 +2,49 @@ import type { NormalizedRecord } from "@/core/types/common.js";
 
 // ─── Date helpers ────────────────────────────────────────
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 /** YYYY-MM-DD in local time. Stable string key for day buckets. */
 export function isoDay(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+/** Parse a date or datetime string. Bare "YYYY-MM-DD" values are calendar
+ *  dates and are parsed as LOCAL midnight — `new Date("2026-11-30")` would
+ *  parse as UTC midnight, which renders as the previous day anywhere west of
+ *  Greenwich. Returns null for empty / unparseable input. */
+export function parseLocalDate(raw: unknown): Date | null {
+  if (typeof raw !== "string" || !raw) return null;
+  const s = raw.trim();
+  if (DATE_ONLY_RE.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(y!, m! - 1, d!);
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/** Local-calendar day key ("YYYY-MM-DD") for a date or datetime value.
+ *  Connectors emit full UTC timestamps (Hevy `start_time`, Apple Health
+ *  `toISOString()`), so `raw.slice(0, 10)` buckets a 9pm workout or a
+ *  local-midnight daily metric onto the wrong day for most time zones. */
+export function localDayKey(raw: unknown): string {
+  if (typeof raw !== "string" || !raw) return "";
+  const s = raw.trim();
+  if (DATE_ONLY_RE.test(s)) return s;
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return s.slice(0, 10);
+  return isoDay(d);
+}
+
+/** Whole local-calendar days from `a` to `b` (b − a). DST-safe. */
+export function dayDiff(a: Date, b: Date): number {
+  const a0 = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+  const b0 = new Date(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((b0.getTime() - a0.getTime()) / 86400000);
 }
 
 /** ISO date of the start of the week containing `d`. weekStartsOn: 0=Sun, 1=Mon. */
@@ -20,36 +57,53 @@ export function weekStartIso(d: Date, weekStartsOn: 0 | 1 = 1): string {
   return isoDay(start);
 }
 
+/** "Nov 30, 2026" */
 export function formatShort(iso: string): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
+  const d = parseLocalDate(iso);
+  if (!d) return iso.slice(0, 10);
   return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** "Nov 30" (adds the year only when it isn't the current one). */
+export function formatMonthDay(iso: string): string {
+  if (!iso) return "";
+  const d = parseLocalDate(iso);
+  if (!d) return iso.slice(0, 10);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+/** STYLE_GUIDE §11: "Today", "Yesterday", "3d ago", "2w ago", then "Mar 15".
+ *  Compares local calendar days, so an 11pm session yesterday reads
+ *  "Yesterday" rather than "Today". */
 export function formatRelative(iso: string): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diff = Math.round((today.getTime() - d.getTime()) / 86400000);
+  const d = parseLocalDate(iso);
+  if (!d) return iso.slice(0, 10);
+  const diff = dayDiff(d, new Date());
   if (diff <= 0) return "Today";
   if (diff === 1) return "Yesterday";
   if (diff < 7) return `${diff}d ago`;
   if (diff < 30) return `${Math.floor(diff / 7)}w ago`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return formatMonthDay(iso);
 }
 
+/** "Mon, Nov 30" */
 export function formatDate(iso: string): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso.slice(0, 10);
+  const d = parseLocalDate(iso);
+  if (!d) return iso.slice(0, 10);
   return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }
 
 export function formatWeekRange(weekStartIsoStr: string): string {
-  const start = new Date(weekStartIsoStr + "T00:00:00");
+  const start = parseLocalDate(weekStartIsoStr);
+  if (!start) return weekStartIsoStr;
   const end = new Date(start);
   end.setDate(start.getDate() + 6);
   const sameMonth = start.getMonth() === end.getMonth();
@@ -63,15 +117,32 @@ export function formatWeekRange(weekStartIsoStr: string): string {
   return `${start.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })} – ${end.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
 }
 
+/** Compact "11/23" label for a week-start ISO date (chart x-axis). */
+export function shortWeekLabel(weekStartIsoStr: string): string {
+  const d = parseLocalDate(weekStartIsoStr);
+  if (!d) return weekStartIsoStr;
+  return d.toLocaleDateString([], { month: "numeric", day: "numeric" });
+}
+
+/** Last `n` week-start keys ending with the current week (oldest first). */
+export function trailingWeekKeys(n: number, weekStartsOn: 0 | 1 = 1): string[] {
+  const keys: string[] = [];
+  const cursor = new Date();
+  for (let i = 0; i < n; i++) {
+    keys.unshift(weekStartIso(cursor, weekStartsOn));
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  return keys;
+}
+
 // ─── Color helpers ───────────────────────────────────────
 
-export function alphaColor(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  if (h.length !== 6) return hex;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+/** `color` at `alpha` opacity. Uses CSS color-mix so it works for any CSS
+ *  color the theme / options hand us (hex, oklch(), var(--token)) — the
+ *  chart palette now resolves to oklch() strings, not hex. */
+export function alphaColor(color: string, alpha: number): string {
+  const pct = Math.round(Math.max(0, Math.min(1, alpha)) * 100);
+  return `color-mix(in oklch, ${color} ${pct}%, transparent)`;
 }
 
 // ─── Set-type tone (visual) ──────────────────────────────
@@ -81,9 +152,9 @@ export function setTypeTone(type: string): { row: string; label: string } {
     case "warmup":
       return { row: "bg-surface-800/30", label: "text-surface-500" };
     case "failure":
-      return { row: "bg-red-900/20", label: "text-red-400" };
+      return { row: "bg-danger-muted", label: "text-danger-default" };
     case "dropset":
-      return { row: "bg-amber-900/20", label: "text-amber-400" };
+      return { row: "bg-warning-muted", label: "text-warning-default" };
     default:
       return { row: "hover:bg-surface-800/40", label: "text-surface-500" };
   }
@@ -99,10 +170,8 @@ export function groupByWeek(
 ): Map<string, NormalizedRecord[]> {
   const out = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
-    const raw = row[dateField] ? String(row[dateField]) : "";
-    if (!raw) continue;
-    const d = new Date(raw);
-    if (isNaN(d.getTime())) continue;
+    const d = parseLocalDate(row[dateField] ? String(row[dateField]) : "");
+    if (!d) continue;
     const key = weekStartIso(d, weekStartsOn);
     const bucket = out.get(key);
     if (bucket) bucket.push(row);
@@ -130,6 +199,8 @@ export interface WorkoutGrouped {
   title: string;
   date: string;
   weightUnit: string;
+  /** Sum of *timed sets* (planks, cardio) — NOT the workout's wall-clock
+   *  duration, which set rows don't carry. Don't present it as workout time. */
   durationSec: number;
   sets: NormalizedRecord[];
 }
@@ -187,8 +258,26 @@ export interface ExerciseSummary {
   prs: PRRecord[];
 }
 
-/** Walk per-exercise sets chronologically; emit a PR every time a working
- *  set strictly beats the running best 1RM, volume, or reps. Returns:
+function numOrNull(v: unknown): number | null {
+  return typeof v === "number" && !isNaN(v) ? v : null;
+}
+
+interface SessionBest {
+  value: number;
+  weight: number | null;
+  reps: number | null;
+}
+
+/** Walk each exercise session-by-session (grouped by workoutId) and emit a
+ *  PR whenever a session's best working set strictly beats every earlier
+ *  session's best 1RM, single-set volume, or weighted reps.
+ *
+ *  - At most one PR per type per session (set 3 beating set 2 in the same
+ *    workout is not a new record).
+ *  - The first session of an exercise sets the baseline and is NOT a PR —
+ *    otherwise every lift you've ever logged once shows up as a "PR".
+ *
+ *  Returns:
  *   - byExercise: per-exercise summary (current best + all PR events)
  *   - allPRs: flat chronological list across all exercises (asc) */
 export function computeExercisePRs(rows: NormalizedRecord[]): {
@@ -200,93 +289,88 @@ export function computeExercisePRs(rows: NormalizedRecord[]): {
   const allPRs: PRRecord[] = [];
 
   for (const [exercise, exRows] of grouped) {
-    // Working sets only (skip warmups). Order chronologically.
-    const sets = exRows
-      .filter((r) => {
-        const t = String(r.setType ?? "normal");
-        return t !== "warmup";
-      })
-      .map((r) => ({
-        date: String(r.date ?? ""),
-        e1rm: typeof r.estimated1RM === "number" ? r.estimated1RM : null,
-        weight: typeof r.weight === "number" ? r.weight : null,
-        reps: typeof r.reps === "number" ? r.reps : null,
-        volume: typeof r.volume === "number" ? r.volume : null,
-        unit: String(r.weightUnits ?? "lbs"),
-      }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    if (sets.length === 0) continue;
+    const sessions = new Map<
+      string,
+      {
+        date: string;
+        unit: string;
+        e1rm: SessionBest | null;
+        volume: SessionBest | null;
+        reps: SessionBest | null;
+      }
+    >();
+    for (const r of exRows) {
+      if (String(r.setType ?? "normal") === "warmup") continue;
+      const key = String(r.workoutId ?? "") || String(r.date ?? "");
+      if (!key) continue;
+      let s = sessions.get(key);
+      if (!s) {
+        s = {
+          date: String(r.date ?? ""),
+          unit: String(r.weightUnits ?? "lbs"),
+          e1rm: null,
+          volume: null,
+          reps: null,
+        };
+        sessions.set(key, s);
+      }
+      const e1rm = numOrNull(r.estimated1RM);
+      const weight = numOrNull(r.weight);
+      const reps = numOrNull(r.reps);
+      const volume = numOrNull(r.volume);
+      if (e1rm != null && e1rm > 0 && (!s.e1rm || e1rm > s.e1rm.value)) {
+        s.e1rm = { value: e1rm, weight, reps };
+      }
+      if (volume != null && volume > 0 && (!s.volume || volume > s.volume.value)) {
+        s.volume = { value: volume, weight, reps };
+      }
+      if (reps != null && reps > 0 && weight != null && weight > 0 && (!s.reps || reps > s.reps.value)) {
+        s.reps = { value: reps, weight, reps };
+      }
+    }
+    if (sessions.size === 0) continue;
+    const ordered = [...sessions.values()].sort((a, b) => a.date.localeCompare(b.date));
 
     let best1RM: number | null = null;
     let bestVolume: number | null = null;
     let bestReps: number | null = null;
     let bestSnapshot: ExerciseSummary["current"] = null;
     const prs: PRRecord[] = [];
+    const push = (
+      type: PRRecord["type"],
+      b: SessionBest,
+      prev: number,
+      date: string,
+      unit: string,
+    ) =>
+      prs.push({ exercise, type, value: b.value, previousBest: prev, date, weight: b.weight, reps: b.reps, unit });
 
-    for (const s of sets) {
-      if (s.e1rm != null && s.e1rm > 0) {
-        if (best1RM == null || s.e1rm > best1RM) {
-          prs.push({
-            exercise,
-            type: "1rm",
-            value: s.e1rm,
-            previousBest: best1RM,
-            date: s.date,
-            weight: s.weight,
-            reps: s.reps,
-            unit: s.unit,
-          });
-          best1RM = s.e1rm;
-          bestSnapshot = {
-            best1RM: s.e1rm,
-            bestWeight: s.weight,
-            bestReps: s.reps,
-            bestDate: s.date,
-            previousBest: prs[prs.length - 1]!.previousBest,
-          };
-        }
+    for (const s of ordered) {
+      if (s.e1rm && (best1RM == null || s.e1rm.value > best1RM)) {
+        if (best1RM != null) push("1rm", s.e1rm, best1RM, s.date, s.unit);
+        bestSnapshot = {
+          best1RM: s.e1rm.value,
+          bestWeight: s.e1rm.weight,
+          bestReps: s.e1rm.reps,
+          bestDate: s.date,
+          previousBest: best1RM,
+        };
+        best1RM = s.e1rm.value;
       }
-      if (s.volume != null && s.volume > 0) {
-        if (bestVolume == null || s.volume > bestVolume) {
-          if (bestVolume != null) {
-            prs.push({
-              exercise,
-              type: "volume",
-              value: s.volume,
-              previousBest: bestVolume,
-              date: s.date,
-              weight: s.weight,
-              reps: s.reps,
-              unit: s.unit,
-            });
-          }
-          bestVolume = s.volume;
-        }
+      if (s.volume && (bestVolume == null || s.volume.value > bestVolume)) {
+        if (bestVolume != null) push("volume", s.volume, bestVolume, s.date, s.unit);
+        bestVolume = s.volume.value;
       }
-      if (s.reps != null && s.reps > 0 && s.weight != null && s.weight > 0) {
-        if (bestReps == null || s.reps > bestReps) {
-          if (bestReps != null) {
-            prs.push({
-              exercise,
-              type: "reps",
-              value: s.reps,
-              previousBest: bestReps,
-              date: s.date,
-              weight: s.weight,
-              reps: s.reps,
-              unit: s.unit,
-            });
-          }
-          bestReps = s.reps;
-        }
+      if (s.reps && (bestReps == null || s.reps.value > bestReps)) {
+        if (bestReps != null) push("reps", s.reps, bestReps, s.date, s.unit);
+        bestReps = s.reps.value;
       }
     }
 
     byExercise.set(exercise, {
       exercise,
-      sessions: new Set(exRows.map((r) => String(r.workoutId ?? r.date))).size,
-      unit: sets[0]!.unit,
+      sessions: sessions.size,
+      unit: ordered[ordered.length - 1]!.unit,
       current: bestSnapshot,
       prs,
     });
@@ -322,31 +406,37 @@ export function computeWorkoutStreak(workoutDays: Set<string>): number {
   return streak;
 }
 
-/** Weekly streak — consecutive weeks (going back) where workout count >= goal. */
+/** Weekly streak — consecutive weeks (going back) where workout count >= goal.
+ *  Every calendar week between the first logged week and now is walked, so a
+ *  week with zero workouts (absent from the map) breaks the run. The current
+ *  week is still in progress: if it hasn't hit the goal yet it doesn't break
+ *  the streak, it just doesn't add to it. */
 export function computeWeeklyStreak(
   workoutsPerWeek: Map<string, number>,
   goal: number,
+  weekStartsOn: 0 | 1 = 1,
 ): { current: number; longest: number } {
-  const weeks = [...workoutsPerWeek.keys()].sort();
+  const keys = [...workoutsPerWeek.keys()].sort();
+  const first = parseLocalDate(keys[0] ?? "");
+  if (!first) return { current: 0, longest: 0 };
+  const thisWeek = weekStartIso(new Date(), weekStartsOn);
+  const hits: boolean[] = [];
   let longest = 0;
   let run = 0;
-  for (const w of weeks) {
-    if ((workoutsPerWeek.get(w) ?? 0) >= goal) {
-      run += 1;
-      if (run > longest) longest = run;
-    } else {
-      run = 0;
-    }
+  const cursor = new Date(first);
+  for (let guard = 0; guard < 2000; guard++) {
+    const k = weekStartIso(cursor, weekStartsOn);
+    if (k > thisWeek) break;
+    const hit = (workoutsPerWeek.get(k) ?? 0) >= goal;
+    hits.push(hit);
+    run = hit ? run + 1 : 0;
+    if (run > longest) longest = run;
+    cursor.setDate(cursor.getDate() + 7);
   }
-  // Current streak: count back from current week (or last completed week)
-  const todayWeek = weekStartIso(new Date(), 1);
-  const sortedDesc = [...weeks].reverse();
+  let i = hits.length - 1;
+  if (i >= 0 && !hits[i]) i -= 1; // in-progress week hasn't hit goal yet
   let current = 0;
-  for (const w of sortedDesc) {
-    if (w > todayWeek) continue;
-    if ((workoutsPerWeek.get(w) ?? 0) >= goal) current += 1;
-    else break;
-  }
+  for (; i >= 0 && hits[i]; i--) current += 1;
   return { current, longest };
 }
 

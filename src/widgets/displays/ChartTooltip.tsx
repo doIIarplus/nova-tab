@@ -1,5 +1,15 @@
 import { useChartColors } from "./useChartColors.js";
 
+const defaultNumberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
+/** Default value rendering: thousands separators + at most 2 decimals for numbers. */
+function defaultFormat(value: number | string): string {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? defaultNumberFormat.format(value) : "—";
+  }
+  return String(value);
+}
+
 /**
  * Shared Recharts tooltip content. Pass as `content={<ChartTooltip />}` (with
  * an optional `valueFormatter`) instead of hand-rolling per-widget tooltip
@@ -32,10 +42,10 @@ export function ChartTooltip({
         color: chart.tooltip.color,
         fontSize: chart.tooltip.fontSize,
       }}
-      className="px-2.5 py-1.5 shadow-lg"
+      className="px-2.5 py-1.5 shadow-md shadow-black/30 max-w-[280px]"
     >
       {shownLabel != null && shownLabel !== "" && (
-        <div className="font-medium mb-0.5">{shownLabel}</div>
+        <div className="font-medium mb-0.5 tabular-nums truncate">{shownLabel}</div>
       )}
       {payload.map((p, i) => {
         const name = p.name ?? String(p.dataKey ?? "");
@@ -43,7 +53,7 @@ export function ChartTooltip({
           p.value != null
             ? valueFormatter
               ? valueFormatter(p.value, name)
-              : String(p.value)
+              : defaultFormat(p.value)
             : "—";
         return (
           <div key={`${name}-${i}`} className="flex items-center gap-1.5 tabular-nums">
@@ -53,8 +63,8 @@ export function ChartTooltip({
                 style={{ backgroundColor: p.color }}
               />
             )}
-            {name && <span className="opacity-70">{name}</span>}
-            <span className="font-medium">{value}</span>
+            {name && <span className="opacity-70 truncate">{name}</span>}
+            <span className="font-medium ml-auto pl-2">{value}</span>
           </div>
         );
       })}

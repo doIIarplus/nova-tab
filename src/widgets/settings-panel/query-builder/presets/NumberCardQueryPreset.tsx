@@ -1,20 +1,14 @@
 import { useState } from "react";
+import { ChevronDown, Plus } from "lucide-react";
 import type { DataFieldDescriptor } from "@/core/types/common.js";
 import type { TransformStep, FilterCondition, AggregationDef } from "@/core/types/transform.js";
-import { FieldPicker } from "../shared/FieldPicker.js";
-import { FilterStepEditor } from "../steps/FilterStepEditor.js";
-import { autoLabel, autoOutputField } from "../shared/AggregationRow.js";
+import { FieldPicker, QB_ADD_BTN, QB_SECTION_LABEL, QB_SELECT } from "../shared/FieldPicker.js";
 
-const OPERATIONS: { value: AggregationDef["operation"]; label: string }[] = [
-  { value: "sum", label: "Sum" },
-  { value: "avg", label: "Average" },
-  { value: "count", label: "Count" },
-  { value: "count_distinct", label: "Count Distinct" },
-  { value: "min", label: "Min" },
-  { value: "max", label: "Max" },
-  { value: "first", label: "First" },
-  { value: "last", label: "Last" },
-];
+const QB_SECTION_TOGGLE =
+  "flex items-center gap-1 h-7 text-sm font-semibold text-surface-200 hover:text-surface-50 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40";
+import { FilterStepEditor } from "../steps/FilterStepEditor.js";
+import { autoLabel, AGG_OPERATIONS } from "../shared/AggregationRow.js";
+
 
 interface NumberCardQueryPresetProps {
   fields: Record<string, DataFieldDescriptor>;
@@ -76,14 +70,29 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
     onApply(steps, { valueField: "value", subtitle: label });
   };
 
+  const applied = initialSteps.some((s) => s.type === "aggregate");
+
   if (fieldEntries.length === 0) {
     return <p className="text-xs text-surface-500">Connect a data source first.</p>;
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {!applied && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-info-muted ring-1 ring-info-subtle">
+          <p className="text-xs text-surface-200 flex-1">
+            Suggested settings — not applied yet. Change anything below, or apply them as they are.
+          </p>
+          <button
+            onClick={() => apply()}
+            className="h-7 px-2 text-xs font-medium rounded-lg bg-accent-500 hover:bg-accent-400 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
+          >
+            Apply
+          </button>
+        </div>
+      )}
       <div className="space-y-2">
-        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Value</span>
+        <span className={QB_SECTION_LABEL}>Value</span>
         <div className="flex items-end gap-2">
           <div className="flex-1">
             <FieldPicker
@@ -94,17 +103,18 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
             />
           </div>
           <div>
-            <label className="text-xs text-surface-500 mb-0.5 block">Aggregation</label>
+            <label htmlFor="nc-agg" className="text-xs font-medium text-surface-300 mb-1 block">Aggregation</label>
             <select
+              id="nc-agg"
               value={operation}
               onChange={(e) => {
                 const op = e.target.value as AggregationDef["operation"];
                 setOperation(op);
                 apply(sourceField, op, conditions, logic);
               }}
-              className="w-[110px] bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1.5 text-xs text-surface-200 outline-none"
+              className={`w-[132px] ${QB_SELECT}`}
             >
-              {OPERATIONS.map((op) => (
+              {AGG_OPERATIONS.map((op) => (
                 <option key={op.value} value={op.value}>{op.label}</option>
               ))}
             </select>
@@ -115,9 +125,11 @@ export function NumberCardQueryPreset({ fields, onApply, initialSteps }: NumberC
       <div className="space-y-1.5">
         <button
           onClick={() => setShowFilter(!showFilter)}
-          className="text-xs text-surface-400 hover:text-surface-300"
+          aria-expanded={showFilter}
+          className={showFilter ? QB_SECTION_TOGGLE : QB_ADD_BTN}
         >
-          {showFilter ? "- Hide filter" : "+ Add filter"}
+          {showFilter ? <ChevronDown size={14} /> : <Plus size={12} />}
+          {showFilter ? "Filter" : conditions.length > 0 ? `Filter (${conditions.length})` : "Add filter"}
         </button>
         {showFilter && (
           <FilterStepEditor

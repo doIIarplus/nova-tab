@@ -1,18 +1,20 @@
 import { useMemo } from "react";
-import { Dumbbell, Clock } from "lucide-react";
+import { Dumbbell, Trophy } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { groupByWorkout, formatRelative } from "./hevy-shared.js";
+import type { NormalizedRecord } from "@/core/types/common.js";
+import { groupByWorkout, formatRelative, formatDate, computeExercisePRs } from "./hevy-shared.js";
 import { EmptyState } from "./EmptyState.js";
 
 /**
- * Compact card showing the most recent workout: title, when, duration, total
- * volume, and the top set per exercise.
+ * Compact card showing the most recent workout: title, when, total volume,
+ * and the top set per exercise (with a trophy when that session set a 1RM PR).
  *
  * Display options:
  * - `topSetMetric` ("e1rm" | "volume" | "weight", default "e1rm")
  */
 export function HevyLastWorkout({ data, options }: WidgetRenderProps) {
   const topSetMetric = ((options.topSetMetric as string) || "e1rm") as "e1rm" | "volume" | "weight";
+  const field = fieldFor(topSetMetric);
 
   const workout = useMemo(() => {
     if (!data || data.rows.length === 0) return null;
@@ -20,67 +22,75 @@ export function HevyLastWorkout({ data, options }: WidgetRenderProps) {
     if (all.length === 0) return null;
     const w = all[all.length - 1]!;
     // Per-exercise top set
-    const byExercise = new Map<string, typeof w.sets>();
+    const byExercise = new Map<string, NormalizedRecord[]>();
     for (const s of w.sets) {
       const t = String(s.exerciseTitle ?? "Exercise");
       const list = byExercise.get(t) ?? [];
       list.push(s);
       byExercise.set(t, list);
     }
+    // Exercises that hit a new all-time est-1RM in this workout.
+    const prExercises = new Set(
+      computeExercisePRs(data.rows)
+        .allPRs.filter((p) => p.type === "1rm" && p.date === w.date)
+        .map((p) => p.exercise),
+    );
     const exercises = [...byExercise.entries()].map(([title, sets]) => {
       const working = sets.filter((s) => String(s.setType ?? "normal") !== "warmup");
-      let top = working[0] ?? null;
+      let top: NormalizedRecord | null = working[0] ?? null;
       for (const s of working) {
-        const a = (s as any)[fieldFor(topSetMetric)] ?? 0;
-        const b = (top as any)?.[fieldFor(topSetMetric)] ?? 0;
-        if (typeof a === "number" && typeof b === "number" && a > b) top = s;
+        const a = s[field];
+        const b = top?.[field];
+        if (typeof a === "number" && (typeof b !== "number" || a > b)) top = s;
       }
-      return { title, top, setCount: working.length };
+      return { title, top, setCount: working.length, isPR: prExercises.has(title) };
     });
     let totalVol = 0;
+    let workingSets = 0;
     for (const s of w.sets) {
       if (typeof s.volume === "number") totalVol += s.volume;
+      if (String(s.setType ?? "normal") !== "warmup") workingSets += 1;
     }
-    return { ...w, exercises, totalVol };
-  }, [data, topSetMetric]);
+    return { ...w, exercises, totalVol, workingSets };
+  }, [data, field]);
 
   if (!workout) {
     return (
       <EmptyState
         icon={Dumbbell}
         title="No workouts"
-        hint="Bind the Hevy connector in widget settings"
+        hint="Bind the Hevy connector (sets mode) in widget settings"
       />
     );
   }
 
-  const durationMin = Math.round(workout.durationSec / 60);
-
   return (
-    <div className="h-full flex flex-col gap-2 overflow-hidden">
-      <div className="flex items-center justify-between flex-shrink-0">
+    <div className="h-full flex flex-col gap-3 overflow-hidden">
+      <div className="flex items-start justify-between gap-3 flex-shrink-0">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-base font-semibold text-surface-100">
+          <div className="flex items-center gap-2 text-sm font-semibold text-surface-100">
             <Dumbbell size={16} className="text-accent-400 flex-shrink-0" />
             <span className="truncate">{workout.title}</span>
           </div>
-          <div className="text-xs text-surface-400 tabular-nums mt-0.5 flex items-center gap-2">
-            <span>{formatRelative(workout.date)}</span>
-            {durationMin > 0 && (
-              <span className="flex items-center gap-1">
-                <Clock size={14} /> {durationMin} min
-              </span>
-            )}
+          {/* Set rows carry no workout end time, so no duration here — the old
+              "N min" was the sum of timed sets (a plank), not the session. */}
+          <div
+            className="text-xs text-surface-400 tabular-nums mt-0.5 truncate"
+            title={formatDate(workout.date)}
+          >
+            {formatRelative(workout.date)} · {workout.exercises.length} exercise
+            {workout.exercises.length === 1 ? "" : "s"} · {workout.workingSets} set
+            {workout.workingSets === 1 ? "" : "s"}
           </div>
         </div>
         <div className="text-right flex-shrink-0">
-          <div className="text-xl font-light tabular-nums text-surface-100 leading-none">
+          <div className="text-2xl font-light tracking-tight tabular-nums text-surface-50 leading-none">
             {Math.round(workout.totalVol).toLocaleString()}
           </div>
-          <div className="text-xs text-surface-500 mt-1">{workout.weightUnit} total</div>
+          <div className="text-xs text-surface-400 mt-1">{workout.weightUnit} total</div>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto pr-1 space-y-1.5">
+      <ul className="flex-1 min-h-0 overflow-auto pr-1">
         {workout.exercises.map((ex) => {
           const top = ex.top;
           if (!top) return null;
@@ -88,16 +98,30 @@ export function HevyLastWorkout({ data, options }: WidgetRenderProps) {
           const r = typeof top.reps === "number" ? top.reps : null;
           const e = typeof top.estimated1RM === "number" ? top.estimated1RM : null;
           return (
-            <div key={ex.title} className="flex items-baseline justify-between gap-2 py-1 border-b border-surface-800/40 last:border-0">
-              <span className="text-sm text-surface-200 truncate font-medium">{ex.title}</span>
-              <span className="text-sm tabular-nums text-surface-100 flex-shrink-0">
-                {w != null ? `${w} × ${r ?? "—"}` : "—"}
-                {e != null && <span className="text-xs text-surface-500 ml-2">e1RM {Math.round(e)}</span>}
+            <li
+              key={ex.title}
+              className="flex items-baseline justify-between gap-2 py-1.5 border-b border-surface-800/40 last:border-0"
+            >
+              <span className="text-sm text-surface-200 truncate font-medium flex items-center gap-1.5 min-w-0">
+                {ex.isPR && (
+                  <Trophy
+                    size={12}
+                    className="text-amber-400 fill-amber-400 flex-shrink-0"
+                    aria-label="New 1RM PR"
+                  />
+                )}
+                <span className="truncate">{ex.title}</span>
               </span>
-            </div>
+              <span className="text-sm tabular-nums text-surface-100 flex-shrink-0">
+                {w != null ? `${w} ${workout.weightUnit} × ${r ?? "—"}` : r != null ? `${r} reps` : "—"}
+                {e != null && (
+                  <span className="text-xs text-surface-400 ml-2">e1RM {Math.round(e)}</span>
+                )}
+              </span>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
 }

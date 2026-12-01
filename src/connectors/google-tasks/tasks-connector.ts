@@ -39,32 +39,48 @@ export class TasksConnector extends BaseConnector {
     options: Record<string, unknown>,
     credential: StoredCredential,
   ): Promise<FetchResult> {
-    const taskListId = (options.taskListId as string) ?? "@default";
-    const showCompleted = (options.showCompleted as boolean) ?? false;
+    const taskListId =
+      typeof options.taskListId === "string" && options.taskListId.trim()
+        ? options.taskListId.trim()
+        : "@default";
+    const showCompleted = options.showCompleted === true || options.showCompleted === "true";
 
     try {
-      const url =
-        `https://www.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks` +
-        `?showCompleted=${showCompleted}&showHidden=false&maxResults=100`;
+      const items: any[] = [];
+      let pageToken: string | undefined;
+      let pages = 0;
+      do {
+        const params = new URLSearchParams({
+          showCompleted: String(showCompleted),
+          // Tasks completed in Google's own apps are marked *hidden*, so
+          // "show completed" without showHidden returned almost none of them.
+          showHidden: String(showCompleted),
+          maxResults: "100",
+        });
+        if (pageToken) params.set("pageToken", pageToken);
+        const res = await this.fetchJson<{ items?: any[]; nextPageToken?: string }>(
+          `https://www.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks?${params}`,
+          { headers: { Authorization: `Bearer ${credential.accessToken}` } },
+        );
+        if (!res.ok) {
+          return {
+            success: false,
+            data: this.emptyDataset(),
+            error: {
+              code: res.code,
+              message: res.message,
+              ...(res.retryAfterMs ? { retryAfterMs: res.retryAfterMs } : {}),
+            },
+            metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
+          };
+        }
+        items.push(...(res.json.items ?? []));
+        pageToken = res.json.nextPageToken;
+        pages++;
+        // Lists with more than 100 open tasks used to be cut off silently.
+      } while (pageToken && pages < 10);
 
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${credential.accessToken}` },
-      });
-
-      if (!res.ok) {
-        return {
-          success: false,
-          data: this.emptyDataset(),
-          error: {
-            code: res.status === 401 ? "AUTH_EXPIRED" : "API_ERROR",
-            message: `HTTP ${res.status}: ${res.statusText}`,
-          },
-          metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
-        };
-      }
-
-      const data = (await res.json()) as { items?: any[] };
-      const records = (data.items ?? []).map((task: any) => ({
+      const records = items.map((task: any) => ({
         id: task.id ?? "",
         title: task.title ?? "",
         notes: task.notes ?? "",

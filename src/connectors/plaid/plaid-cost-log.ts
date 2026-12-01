@@ -48,6 +48,16 @@ function getStorage() {
   return null;
 }
 
+/** Serializes read-modify-write cycles: two Plaid instances refreshing at
+ *  once (Refresh all) would otherwise both read the old log and the second
+ *  write would drop the first one's entry. */
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+function monthKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}`;
+}
+
 export async function logPlaidCall(
   product: string,
   connectorInstanceId: string,
@@ -56,26 +66,50 @@ export async function logPlaidCall(
   const pricing = PLAID_PRICING[product];
   if (!pricing) return;
 
+  const now = Date.now();
   const entry: PlaidCostEntry = {
-    id: `plaid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: Date.now(),
+    id: `plaid-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: now,
     product,
     description: `${pricing.unit}`,
-    cost: pricing.cost * count,
+    cost: Math.round(pricing.cost * count * 1000) / 1000,
     connectorInstanceId,
+  };
+  // Subscription-style products ("per connected account/month") are billed
+  // once a month, not per refresh. Logging them on every hourly fetch
+  // overstated costs ~700x.
+  const monthly = /\/month/.test(pricing.unit);
+
+  const append = (log: PlaidCostEntry[]): PlaidCostEntry[] | null => {
+    if (
+      monthly &&
+      log.some(
+        (e) =>
+          e.product === product &&
+          e.connectorInstanceId === connectorInstanceId &&
+          monthKey(e.timestamp) === monthKey(now),
+      )
+    ) {
+      return null;
+    }
+    return [...log, entry];
   };
 
   const storage = getStorage();
   if (storage) {
-    const result = await storage.get(STORAGE_KEY) as Record<string, PlaidCostEntry[]>;
-    const log: PlaidCostEntry[] = result[STORAGE_KEY] ?? [];
-    log.push(entry);
-    await storage.set({ [STORAGE_KEY]: log });
+    const run = writeQueue.then(async () => {
+      const result = (await storage.get(STORAGE_KEY)) as Record<string, PlaidCostEntry[]>;
+      const log = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY]! : [];
+      const next = append(log);
+      if (next) await storage.set({ [STORAGE_KEY]: next });
+    });
+    writeQueue = run.catch(() => undefined);
+    await run;
   } else {
     const raw = localStorage.getItem(STORAGE_KEY);
     const log: PlaidCostEntry[] = raw ? JSON.parse(raw) : [];
-    log.push(entry);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(log));
+    const next = append(log);
+    if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   }
 }
 

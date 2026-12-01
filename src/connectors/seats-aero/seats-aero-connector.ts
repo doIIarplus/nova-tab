@@ -55,12 +55,19 @@ export class SeatsAeroConnector extends BaseConnector {
   ): Promise<FetchResult> {
     const origin = ((options.origin as string) ?? "").trim().toUpperCase();
     const destination = ((options.destination as string) ?? "").trim().toUpperCase();
-    const cabin = (options.cabin as string) ?? "business";
-    const startDate = (options.startDate as string) ?? "";
-    const endDate = (options.endDate as string) ?? "";
+    const cabin = ["economy", "premium", "business", "first"].includes(options.cabin as string)
+      ? (options.cabin as string)
+      : "business";
+    const startDate = typeof options.startDate === "string" ? options.startDate.trim() : "";
+    const endDate = typeof options.endDate === "string" ? options.endDate.trim() : "";
 
     if (!origin || !destination) {
-      return this.error("CONFIG_INVALID", "Origin and destination airports are required");
+      return this.error("CONFIG_INVALID", "Add origin and destination airport codes (e.g. JFK, LHR) in Connectors.");
+    }
+    for (const d of [startDate, endDate]) {
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        return this.error("CONFIG_INVALID", "Enter seats.aero dates as YYYY-MM-DD (e.g. 2026-12-24).");
+      }
     }
     if (!credential.apiKey) {
       return this.error("AUTH_EXPIRED", "API key is required");
@@ -92,23 +99,43 @@ export class SeatsAeroConnector extends BaseConnector {
       }
 
       const json = await res.json();
-      const rawData = Array.isArray(json) ? json : json.data ?? json.results ?? [];
+      const rawData: any[] = Array.isArray(json) ? json : json?.data ?? json?.results ?? [];
 
-      const records = rawData.map((entry: any) => ({
-        date: entry.date ?? entry.departure_date ?? "",
-        origin: entry.origin_airport ?? entry.origin ?? origin,
-        destination: entry.destination_airport ?? entry.destination ?? destination,
-        cabin: entry.cabin ?? cabin,
-        airline: entry.airline ?? entry.operating_airline ?? "",
-        source: entry.source ?? entry.program ?? "",
-        miles: entry.mileage_cost ?? entry.miles ?? entry.points ?? 0,
-        taxes: entry.tax_cost ?? entry.taxes ?? 0,
-        available: entry.available ?? true,
-        direct: entry.is_direct ?? entry.direct ?? false,
-        remainingSeats: entry.remaining_seats ?? entry.seats ?? null,
-      }));
+      // The partner API returns one availability object per route/date/
+      // program with per-cabin fields prefixed Y/W/J/F (economy, premium,
+      // business, first): JMileageCost, JAvailable, JAirlines, JDirect,
+      // JRemainingSeats, JTotalTaxes (minor units of TaxesCurrency). Older
+      // / alternate shapes with lowercase fields are still accepted.
+      const prefix = ({ economy: "Y", premium: "W", business: "J", first: "F" } as Record<string, string>)[cabin]!;
+      const num = (v: unknown): number | null => {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
 
-      records.sort((a: any, b: any) => (a.date as string).localeCompare(b.date as string));
+      const records = rawData
+        .filter((entry) => entry && typeof entry === "object")
+        .map((entry: any) => {
+          const cabinField = (name: string) => entry[`${prefix}${name}`];
+          const taxesMinor = num(cabinField("TotalTaxes"));
+          return {
+            date: String(entry.Date ?? entry.ParsedDate ?? entry.date ?? entry.departure_date ?? "").slice(0, 10),
+            origin: entry.Route?.OriginAirport ?? entry.origin_airport ?? entry.origin ?? origin,
+            destination: entry.Route?.DestinationAirport ?? entry.destination_airport ?? entry.destination ?? destination,
+            cabin: entry.cabin ?? cabin,
+            airline: cabinField("Airlines") ?? entry.airline ?? entry.operating_airline ?? "",
+            source: entry.Source ?? entry.Route?.Source ?? entry.source ?? entry.program ?? "",
+            miles: num(cabinField("MileageCost")) ?? num(entry.mileage_cost ?? entry.miles ?? entry.points),
+            taxes: taxesMinor != null ? taxesMinor / 100 : num(entry.tax_cost ?? entry.taxes),
+            available: cabinField("Available") ?? entry.available ?? true,
+            direct: cabinField("Direct") ?? entry.is_direct ?? entry.direct ?? false,
+            remainingSeats: num(cabinField("RemainingSeats") ?? entry.remaining_seats ?? entry.seats),
+          };
+        })
+        // Rows for other cabins that aren't bookable in the chosen one
+        .filter((r) => r.available !== false);
+
+      records.sort((a, b) => a.date.localeCompare(b.date));
 
       return {
         success: true,

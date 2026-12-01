@@ -122,6 +122,9 @@ const SET_SCHEMA: Record<string, DataFieldDescriptor> = {
   workoutId: { type: "string", label: "Workout ID" },
   workoutTitle: { type: "string", label: "Workout" },
   date: { type: "datetime", label: "Date" },
+  workoutStartTime: { type: "datetime", label: "Workout Start" },
+  workoutEndTime: { type: "datetime", label: "Workout End" },
+  workoutDurationSec: { type: "number", label: "Workout Duration (s)" },
   exerciseTemplateId: { type: "string", label: "Exercise ID" },
   exerciseTitle: { type: "string", label: "Exercise" },
   exerciseIndex: { type: "number", label: "Exercise #" },
@@ -298,7 +301,11 @@ export class HevyConnector extends BaseConnector {
         });
 
         if (res.status === 401 || res.status === 403) {
-          return this.error("AUTH_EXPIRED", "Invalid Hevy API key", schema);
+          return this.error(
+            "AUTH_EXPIRED",
+            "Hevy didn't accept the API key (it needs an active Hevy Pro plan) — update it in Connectors.",
+            schema,
+          );
         }
         if (res.status === 429) {
           const retryAfterSec = parseInt(res.headers.get("Retry-After") ?? "", 10);
@@ -337,27 +344,34 @@ export class HevyConnector extends BaseConnector {
       // not when every page happened to fit exactly within the limit.
       const truncated = !reachedCutoff && !reachedKnown && page <= totalPages;
 
-      let allWorkouts = workouts;
+      let mergedWorkouts = workouts;
       if (cacheUsable && reachedKnown) {
         const newIds = new Set(workouts.map((w) => w.id));
-        allWorkouts = [...workouts, ...cached!.workouts.filter((w) => !newIds.has(w.id))];
-      }
-      if (cutoffMs !== -Infinity) {
-        allWorkouts = allWorkouts.filter((w) => {
-          const startMs = w.start_time ? new Date(w.start_time).getTime() : 0;
-          return !startMs || startMs >= cutoffMs;
-        });
+        mergedWorkouts = [...workouts, ...cached!.workouts.filter((w) => !newIds.has(w.id))];
       }
 
       // Don't cache a truncated walk — its coverage claim would be wrong and
       // later incremental merges would silently drop the unread middle.
+      // Cache the *unfiltered* merge: the cache is shared by every Hevy
+      // instance on this key, and writing this instance's day-filtered list
+      // under the cache's wider `daysBack` made a 365-day instance lose
+      // everything older than a 30-day instance's window until the next
+      // full sync.
       if (keyHash && !truncated) {
         await this.writeWorkoutCache({
           keyHash,
           fullSyncAt: cacheUsable && reachedKnown ? cached!.fullSyncAt : Date.now(),
           daysBack: cacheUsable && reachedKnown ? cached!.daysBack : daysBack,
-          workouts: allWorkouts,
+          workouts: mergedWorkouts,
         }).catch(() => {});
+      }
+
+      let allWorkouts = mergedWorkouts;
+      if (cutoffMs !== -Infinity) {
+        allWorkouts = allWorkouts.filter((w) => {
+          const startMs = w.start_time ? new Date(w.start_time).getTime() : 0;
+          return !startMs || startMs >= cutoffMs;
+        });
       }
 
       const records: NormalizedRecord[] =
@@ -436,6 +450,12 @@ export class HevyConnector extends BaseConnector {
     const rows: NormalizedRecord[] = [];
     for (const w of workouts) {
       const date = w.start_time ?? "";
+      const startMs = w.start_time ? new Date(w.start_time).getTime() : NaN;
+      const endMs = w.end_time ? new Date(w.end_time).getTime() : NaN;
+      const durationSec =
+        Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+          ? Math.round((endMs - startMs) / 1000)
+          : null;
       for (const ex of w.exercises ?? []) {
         const tpl = ex.exercise_template_id ? templates[ex.exercise_template_id] : undefined;
         for (const s of ex.sets ?? []) {
@@ -452,6 +472,9 @@ export class HevyConnector extends BaseConnector {
             workoutId: w.id,
             workoutTitle: w.title ?? "",
             date,
+            workoutStartTime: w.start_time ?? "",
+            workoutEndTime: w.end_time ?? "",
+            workoutDurationSec: durationSec,
             exerciseTemplateId: ex.exercise_template_id ?? "",
             exerciseTitle: ex.title ?? "",
             exerciseIndex: ex.index,

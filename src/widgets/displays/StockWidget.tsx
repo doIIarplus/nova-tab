@@ -5,10 +5,11 @@ import {
 } from "recharts";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import type { DataTable } from "@/core/types/common.js";
-import { TrendingUp, TrendingDown, Minus, KeyRound, CandlestickChart } from "lucide-react";
+import { TrendingUp, TrendingDown, Minus, KeyRound, CandlestickChart, Loader2, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 import { useChartColors } from "./useChartColors.js";
 import { EmptyState } from "./EmptyState.js";
+import { formatCompactNumber, formatDateTime, isDateOnlyString, parseDateValue } from "./display-format.js";
 import { getCredential } from "@/core/auth/token-cache.js";
 import { useConnectorStore } from "@/stores/connector-store.js";
 
@@ -39,6 +40,31 @@ function parseSymbols(raw?: unknown): string[] {
     .filter(Boolean);
 }
 
+const priceFmt = new Intl.NumberFormat(undefined, {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+/** "$1,234.56" — thousands separators (§11); "—" for missing. */
+function fmtPrice(v: number | null | undefined): string {
+  return v != null && Number.isFinite(v) ? priceFmt.format(v) : "—";
+}
+
+function fmtStockDate(raw: string): string {
+  const d = parseDateValue(raw);
+  return d ? formatDateTime(d, !isDateOnlyString(raw)) : raw;
+}
+
+/** Day-over-day change; null when there's no usable previous close. */
+function dayChange(rows: StockRow[]): { change: number; pct: number } | null {
+  if (rows.length < 2) return null;
+  const last = rows[rows.length - 1]!.close;
+  const prev = rows[rows.length - 2]!.close;
+  if (!Number.isFinite(last) || !Number.isFinite(prev) || prev === 0) return null;
+  return { change: last - prev, pct: ((last - prev) / prev) * 100 };
+}
+
 /** Detect whether a DataTable has the fields we need */
 function hasStockFields(data: DataTable | null): boolean {
   if (!data || data.rows.length === 0) return false;
@@ -65,10 +91,13 @@ function dataTableToStockData(data: DataTable): StockData[] {
     bySymbol.get(symbol)!.push(entry);
   }
 
-  return Array.from(bySymbol.entries()).map(([symbol, rows]) => ({
-    symbol,
-    rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
-  }));
+  return Array.from(bySymbol.entries())
+    .map(([symbol, rows]) => ({
+      symbol,
+      // Rows without a usable close would plot as a fake $0 crash.
+      rows: rows.filter((r) => r.close > 0).sort((a, b) => a.date.localeCompare(b.date)),
+    }))
+    .filter((s) => s.rows.length > 0);
 }
 
 /* ── Alpha Vantage self-fetch (fallback mode) ── */
@@ -79,7 +108,7 @@ async function fetchSymbolAV(
   fn: string,
   outputsize: string,
 ): Promise<StockData> {
-  const url = `https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(symbol)}&outputsize=${outputsize}&apikey=${apiKey}`;
+  const url = `https://www.alphavantage.co/query?function=${encodeURIComponent(fn)}&symbol=${encodeURIComponent(symbol)}&outputsize=${encodeURIComponent(outputsize)}&apikey=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
@@ -100,7 +129,9 @@ async function fetchSymbolAV(
       close: parseFloat(v["4. close"] ?? "0") || 0,
       volume: parseInt(v["5. volume"] ?? "0", 10) || 0,
     }))
+    .filter((r) => r.close > 0)
     .sort((a, b) => a.date.localeCompare(b.date));
+  if (rows.length === 0) throw new Error(`No data for ${symbol}`);
 
   return { symbol, rows };
 }
@@ -113,28 +144,34 @@ async function fetchAllSymbolsAV(
   outputsize: string,
 ): Promise<StockData[]> {
   const results: StockData[] = [];
+  let firstError: unknown = null;
   for (let i = 0; i < symbols.length; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 1200));
     try {
       const data = await fetchSymbolAV(apiKey, symbols[i]!, fn, outputsize);
       results.push(data);
-    } catch {
-      // Skip failed symbols silently — they'll show as missing in the UI
+    } catch (e) {
+      // Individual failures show as missing tabs in the UI…
+      firstError ??= e;
     }
   }
+  // …but if *every* symbol failed, surface the reason (rate limit, bad key)
+  // instead of a generic "no data".
+  if (results.length === 0 && firstError) throw firstError;
   return results;
 }
 
 /* ── Tooltip ── */
 
-function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload?: { close: number; date: string } }> }) {
+/** Price-specific tooltip (price + date), styled to match the shared ChartTooltip. */
+function PriceTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload?: { close: number; date: string } }> }) {
   if (!active || !payload?.length) return null;
   const p = payload[0]?.payload;
   if (!p) return null;
   return (
-    <div className="bg-surface-900/95 border border-surface-700/50 rounded-lg px-2.5 py-1.5 text-xs shadow-xl">
-      <div className="text-surface-100 font-medium tabular-nums">${p.close.toFixed(2)}</div>
-      <div className="text-surface-500 text-xs">{p.date}</div>
+    <div className="bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-1.5 text-xs shadow-md shadow-black/30">
+      <div className="text-surface-100 font-medium tabular-nums">{fmtPrice(p.close)}</div>
+      <div className="text-surface-400 tabular-nums">{fmtStockDate(p.date)}</div>
     </div>
   );
 }
@@ -148,8 +185,9 @@ function StockDetail({ data }: { data: StockData }) {
   const previous = rows.length > 1 ? rows[rows.length - 2]! : null;
   const price = latest.close;
   const prevClose = previous ? previous.close : price;
-  const change = price - prevClose;
-  const changePct = prevClose !== 0 ? (change / prevClose) * 100 : 0;
+  const delta = dayChange(rows);
+  const change = delta?.change ?? 0;
+  const changePct = delta?.pct ?? 0;
   const isUp = change > 0;
   const isDown = change < 0;
 
@@ -172,22 +210,25 @@ function StockDetail({ data }: { data: StockData }) {
   return (
     <>
       {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="text-xs text-surface-400 font-medium uppercase">
+      <div className="flex items-start justify-between gap-2 min-w-0">
+        <div className="min-w-0">
+          <div className="text-xs text-surface-300 font-medium">
             {data.symbol}
           </div>
-          <div className="text-2xl font-light tabular-nums">${price.toFixed(2)}</div>
+          <div className="text-2xl font-light tracking-tight tabular-nums text-surface-50 truncate">
+            {fmtPrice(price)}
+          </div>
         </div>
         <div
           className={cn(
-            "flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium tabular-nums",
-            isUp && "bg-emerald-500/15 text-emerald-600",
-            isDown && "bg-red-500/15 text-red-600",
+            "flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium tabular-nums shrink-0",
+            isUp && "bg-success-muted text-success-default",
+            isDown && "bg-danger-muted text-danger-default",
             !isUp && !isDown && "bg-surface-800 text-surface-400",
           )}
+          aria-label={`${isUp ? "Up" : isDown ? "Down" : "Unchanged"} ${Math.abs(change).toFixed(2)} (${Math.abs(changePct).toFixed(2)}%) since previous close`}
         >
-          {isUp ? <TrendingUp size={12} /> : isDown ? <TrendingDown size={12} /> : <Minus size={12} />}
+          {isUp ? <TrendingUp size={12} aria-hidden /> : isDown ? <TrendingDown size={12} aria-hidden /> : <Minus size={12} aria-hidden />}
           {change >= 0 ? "+" : ""}
           {change.toFixed(2)} ({changePct >= 0 ? "+" : ""}
           {changePct.toFixed(2)}%)
@@ -201,13 +242,12 @@ function StockDetail({ data }: { data: StockData }) {
             <YAxis domain={domain} hide />
             <ReferenceLine
               y={prevClose}
-              stroke="currentColor"
+              stroke={chart.axisLine.stroke}
               strokeDasharray="3 3"
-              className="text-surface-700"
             />
             <Tooltip
-              content={<ChartTooltip />}
-              cursor={{ stroke: "currentColor", strokeWidth: 1, className: "text-surface-600" }}
+              content={<PriceTooltip />}
+              cursor={{ stroke: chart.axisLine.stroke, strokeWidth: 1 }}
               isAnimationActive={false}
             />
             <Line
@@ -224,20 +264,13 @@ function StockDetail({ data }: { data: StockData }) {
       </div>
 
       {/* Footer stats */}
-      <div className="flex items-center gap-3 text-xs text-surface-500 tabular-nums">
-        {high != null && <span>H: ${high.toFixed(2)}</span>}
-        {low != null && <span>L: ${low.toFixed(2)}</span>}
-        {vol != null && (
-          <span>
-            Vol:{" "}
-            {vol >= 1_000_000
-              ? `${(vol / 1_000_000).toFixed(1)}M`
-              : vol >= 1_000
-                ? `${(vol / 1_000).toFixed(1)}K`
-                : vol.toLocaleString()}
-          </span>
+      <div className="flex items-center gap-x-3 gap-y-0.5 flex-wrap text-xs text-surface-400 tabular-nums">
+        {high > 0 && <span><span className="text-surface-500">H</span> {fmtPrice(high)}</span>}
+        {low > 0 && <span><span className="text-surface-500">L</span> {fmtPrice(low)}</span>}
+        {vol > 0 && (
+          <span><span className="text-surface-500">Vol</span> {formatCompactNumber(vol)}</span>
         )}
-        <span className="text-surface-600 ml-auto">{latest.date}</span>
+        <span className="text-surface-500 ml-auto">{fmtStockDate(latest.date)}</span>
       </div>
     </>
   );
@@ -262,7 +295,7 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
     firstConnectorId ? s.getInstance(firstConnectorId) : undefined,
   );
 
-  const { data: apiKey } = useQuery({
+  const { data: apiKey, isLoading: keyLoading } = useQuery({
     queryKey: ["stock-api-key", firstConnectorId],
     queryFn: async () => {
       if (!firstConnectorId) return null;
@@ -300,7 +333,8 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
     }
   }, [allSymbols.join(",")]);
 
-  const isLoading = pipelineStocks ? dataStatus === "loading" : avLoading;
+  // Include the key lookup, or "API key not found" flashes while it resolves.
+  const isLoading = pipelineStocks ? dataStatus === "loading" : avLoading || keyLoading;
   const hasError = !pipelineStocks && avError;
   const firstError = avErrorObj;
 
@@ -327,17 +361,21 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
 
   if (isLoading && allStocks.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        Loading…
+      <div className="h-full flex items-center justify-center gap-2 text-surface-400 text-sm" role="status">
+        <Loader2 size={16} className="animate-spin" aria-hidden />
+        Loading quotes…
       </div>
     );
   }
 
   if (hasError && allStocks.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-red-400 text-sm text-center px-4">
-        {firstError instanceof Error ? firstError.message : "Failed to load stock data"}
-      </div>
+      <EmptyState
+        icon={AlertTriangle}
+        tone="danger"
+        title="Couldn't load quotes"
+        hint={firstError instanceof Error ? firstError.message : "Check your Alpha Vantage key and try again"}
+      />
     );
   }
 
@@ -362,34 +400,36 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
             const d = allStocks.find((s) => s.symbol === sym);
             const isActive = sym === activeSymbol;
             const isMissing = !avLoading && !loadedSymbols.has(sym);
-            let changeClass = "";
-            if (d && d.rows.length >= 2) {
-              const ch =
-                d.rows[d.rows.length - 1]!.close - d.rows[d.rows.length - 2]!.close;
-              changeClass = ch > 0 ? "text-emerald-600" : ch < 0 ? "text-red-600" : "";
-            }
+            const delta = d ? dayChange(d.rows) : null;
+            const changeClass = !delta
+              ? ""
+              : delta.change > 0
+                ? "text-success-default"
+                : delta.change < 0
+                  ? "text-danger-default"
+                  : "";
             return (
               <button
                 key={sym}
+                type="button"
                 onClick={() => setActiveSymbol(sym)}
+                aria-pressed={isActive}
+                title={isMissing ? `No data for ${sym}` : undefined}
                 className={cn(
-                  "px-2 py-0.5 rounded-md text-xs font-semibold uppercase transition-colors cursor-pointer shrink-0",
+                  "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold transition-colors duration-150 cursor-pointer shrink-0 tabular-nums",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                   isActive
                     ? "bg-surface-700/60 text-surface-100"
-                    : "text-surface-500 hover:text-surface-300",
-                  isMissing && "opacity-50",
+                    : "text-surface-400 hover:text-surface-200",
+                  isMissing && "opacity-60",
                 )}
               >
                 {sym}
-                {isMissing && <span className="ml-1 text-red-500">!</span>}
-                {d && d.rows.length >= 2 && (
+                {isMissing && <AlertTriangle size={12} className="ml-1 text-danger-default" aria-label="no data" />}
+                {delta && (
                   <span className={cn("ml-1 font-medium", changeClass)}>
-                    {(
-                      ((d.rows[d.rows.length - 1]!.close - d.rows[d.rows.length - 2]!.close) /
-                        d.rows[d.rows.length - 2]!.close) *
-                      100
-                    ).toFixed(1)}
-                    %
+                    {delta.pct > 0 ? "+" : ""}
+                    {delta.pct.toFixed(1)}%
                   </span>
                 )}
               </button>
@@ -402,7 +442,7 @@ export function StockWidget({ config, data, options, dataStatus }: WidgetRenderP
       {active ? (
         <StockDetail data={active} />
       ) : (
-        <div className="flex-1 flex items-center justify-center text-surface-500 text-xs text-center px-4">
+        <div className="flex-1 flex items-center justify-center text-surface-400 text-sm text-center px-4">
           {avLoading
             ? "Loading…"
             : !loadedSymbols.has(activeSymbol)

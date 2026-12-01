@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type { DataFieldDescriptor } from "@/core/types/common.js";
 import type {
   TransformStep,
@@ -7,7 +7,10 @@ import type {
   AggregationDef,
 } from "@/core/types/transform.js";
 import type { DisplayType } from "@/core/types/widget.js";
-import { FieldPicker } from "../shared/FieldPicker.js";
+import { FieldPicker, QB_ADD_BTN, QB_ICON_BTN, QB_SECTION_LABEL, QB_SELECT } from "../shared/FieldPicker.js";
+
+const QB_SECTION_TOGGLE =
+  "flex items-center gap-1 h-7 text-sm font-semibold text-surface-200 hover:text-surface-50 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40";
 import { AggregationRow, autoLabel, autoOutputField } from "../shared/AggregationRow.js";
 import { FilterStepEditor } from "../steps/FilterStepEditor.js";
 
@@ -93,6 +96,9 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
   const [showFilter, setShowFilter] = useState(conditions.length > 0);
 
   const isPie = displayType === "pie-chart";
+  // Defaults are only shown until something is applied — say so, instead of
+  // looking configured while the pipeline is still empty.
+  const applied = initialSteps.some((s) => s.type === "group_by" || s.type === "time_series_bucket");
 
   const buildDisplayPatch = (aggs: AggregationDef[], gFields: string[], m: Mode, df: string, b: Bucket) => {
     const xKey = m === "time-series" ? `${b}_${df}` : gFields[0] ?? "";
@@ -153,21 +159,35 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {!applied && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-info-muted ring-1 ring-info-subtle">
+          <p className="text-xs text-surface-200 flex-1">
+            Suggested settings — not applied yet. Change anything below, or apply them as they are.
+          </p>
+          <button
+            onClick={() => apply()}
+            className="h-7 px-2 text-xs font-medium rounded-lg bg-accent-500 hover:bg-accent-400 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40"
+          >
+            Apply
+          </button>
+        </div>
+      )}
       {/* Mode toggle (pie-chart only supports group) */}
       {!isPie && (
-        <div className="flex gap-1">
+        <div className="flex gap-1" role="group" aria-label="Chart query type">
           {(["group", "time-series"] as Mode[]).map((m) => (
             <button
               key={m}
               onClick={() => { setMode(m); apply(m); }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+              aria-pressed={mode === m}
+              className={`px-2.5 h-8 rounded-lg text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40 ${
                 mode === m
                   ? "bg-accent-500/20 text-accent-400 border border-accent-500/30"
-                  : "bg-surface-850 text-surface-400 border border-surface-700/50 hover:text-surface-300"
+                  : "bg-surface-850 text-surface-300 border border-surface-700/50 hover:text-surface-100"
               }`}
             >
-              {m === "group" ? "Group & Aggregate" : "Time Series"}
+              {m === "group" ? "By category" : "Over time"}
             </button>
           ))}
         </div>
@@ -176,7 +196,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
       {/* Group mode controls */}
       {mode === "group" && (
         <div className="space-y-1.5">
-          <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Group by</span>
+          <span className={QB_SECTION_LABEL}>Group by</span>
           {groupFields.map((gf, i) => (
             <div key={i} className="flex items-center gap-1">
               <select
@@ -186,7 +206,8 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
                   setGroupFields(next);
                   apply(mode, next, aggregations);
                 }}
-                className="flex-1 bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1.5 text-xs text-surface-200 outline-none min-w-0"
+                aria-label={`Group by field ${i + 1}`}
+                className={`flex-1 min-w-0 ${QB_SELECT}`}
               >
                 {fieldEntries.map(([key, desc]) => (
                   <option key={key} value={key}>{desc.label || key}</option>
@@ -199,16 +220,18 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
                     setGroupFields(next);
                     apply(mode, next, aggregations);
                   }}
-                  className="p-1 text-surface-600 hover:text-red-400 shrink-0"
+                  aria-label={`Remove group by ${gf}`}
+                  className={QB_ICON_BTN}
                 >
-                  <Trash2 size={12} />
+                  <Trash2 size={14} />
                 </button>
               )}
             </div>
           ))}
           <button
             onClick={addGroupField}
-            className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
+            disabled={fieldEntries.every(([k]) => groupFields.includes(k))}
+            className={QB_ADD_BTN}
           >
             <Plus size={12} /> Add field
           </button>
@@ -229,15 +252,16 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
               />
             </div>
             <div>
-              <label className="text-xs text-surface-500 mb-0.5 block">Bucket</label>
+              <label htmlFor="chart-bucket" className="text-xs font-medium text-surface-300 mb-1 block">Group by</label>
               <select
+                id="chart-bucket"
                 value={bucket}
                 onChange={(e) => {
                   const b = e.target.value as Bucket;
                   setBucket(b);
                   apply(mode, groupFields, aggregations, dateField, b);
                 }}
-                className="w-[90px] bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1.5 text-xs text-surface-200 outline-none"
+                className={`w-[110px] ${QB_SELECT}`}
               >
                 {BUCKETS.map((b) => (
                   <option key={b.value} value={b.value}>{b.label}</option>
@@ -250,7 +274,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
 
       {/* Measures */}
       <div className="space-y-1.5">
-        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">
+        <span className={QB_SECTION_LABEL}>
           {isPie ? "Value" : "Measures"}
         </span>
         {aggregations.map((agg, i) => (
@@ -263,6 +287,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
               setAggregations(next);
               apply(mode, groupFields, next);
             }}
+            canRemove={aggregations.length > 1}
             onRemove={() => {
               if (aggregations.length <= 1) return;
               const next = aggregations.filter((_, j) => j !== i);
@@ -274,7 +299,7 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
         {!isPie && (
           <button
             onClick={addMeasure}
-            className="flex items-center gap-1 text-xs text-accent-400 hover:text-accent-300"
+            className={QB_ADD_BTN}
           >
             <Plus size={12} /> Add measure
           </button>
@@ -285,9 +310,11 @@ export function ChartQueryPreset({ displayType, fields, onApply, initialSteps }:
       <div className="space-y-1.5">
         <button
           onClick={() => setShowFilter(!showFilter)}
-          className="text-xs text-surface-400 hover:text-surface-300"
+          aria-expanded={showFilter}
+          className={showFilter ? QB_SECTION_TOGGLE : QB_ADD_BTN}
         >
-          {showFilter ? "- Hide filter" : "+ Add filter"}
+          {showFilter ? <ChevronDown size={14} /> : <Plus size={12} />}
+          {showFilter ? "Filter" : conditions.length > 0 ? `Filter (${conditions.length})` : "Add filter"}
         </button>
         {showFilter && (
           <FilterStepEditor

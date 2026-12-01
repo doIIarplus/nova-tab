@@ -27,6 +27,18 @@ interface ConfigFieldRendererProps {
   dependencyValues?: Record<string, unknown>;
 }
 
+/** Shared input shell (STYLE_GUIDE §7.2). Exported so other connector-config
+ *  surfaces (ConnectorManager forms) render identical controls. */
+export const CONFIG_INPUT_CLS =
+  "w-full bg-surface-800 border border-surface-700 rounded-md px-3 h-9 text-sm text-surface-100 " +
+  "placeholder:text-surface-500 focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30 " +
+  "transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed";
+
+/** True when a config value counts as "filled in" for required-field checks. */
+export function isConfigValueEmpty(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+}
+
 /** Shared renderer for a single connector configSchema field. Used by the
  *  ConnectorManager edit/add forms and by the Query Workbench per-source
  *  config popover — single source of truth so any new field type added here
@@ -44,12 +56,16 @@ export function ConfigFieldRenderer({
 
   return (
     <div className={className}>
-      {showLabel && (
-        <label className="text-xs text-surface-500 mb-0.5 block">
+      {/* Toggles render their own inline label — don't print it twice. */}
+      {showLabel && field.type !== "toggle" && (
+        <label className="text-xs font-medium text-surface-300 mb-1 block">
           {field.label}
+          {field.required && <span className="text-surface-500 font-normal"> (required)</span>}
         </label>
       )}
-      {renderInput(field, effective, onChange, onLoadOptions, dependencyValues)}
+      {/* Numbers get the raw value so an emptied box stays empty (the default
+          shows as a placeholder instead of snapping back in). */}
+      {renderInput(field, field.type === "number" ? value : effective, onChange, onLoadOptions, dependencyValues)}
     </div>
   );
 }
@@ -67,7 +83,8 @@ function renderInput(
         <select
           value={String(value ?? "")}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+          aria-label={field.label}
+          className={CONFIG_INPUT_CLS}
         >
           {field.options?.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -78,14 +95,14 @@ function renderInput(
       );
     case "toggle":
       return (
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2 min-h-8 cursor-pointer">
           <input
             type="checkbox"
             checked={Boolean(value)}
             onChange={(e) => onChange(e.target.checked)}
-            className="rounded"
+            className="w-4 h-4 rounded-md accent-[var(--color-accent-500)] cursor-pointer"
           />
-          <span className="text-sm text-surface-300">{field.label}</span>
+          <span className="text-sm text-surface-200">{field.label}</span>
         </label>
       );
     case "date":
@@ -101,26 +118,57 @@ function renderInput(
         />
       );
     case "number":
-      return (
-        <input
-          type="number"
-          value={String(value ?? "")}
-          onChange={(e) => onChange(Number(e.target.value))}
-          placeholder={field.label}
-          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
-        />
-      );
+      return <NumberFieldInput field={field} value={value} onChange={onChange} />;
     default:
       return (
         <input
-          type="text"
+          type={field.type === "url" ? "url" : "text"}
           value={String(value ?? "")}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={field.label}
-          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+          placeholder={field.type === "url" ? "https://…" : field.label}
+          aria-label={field.label}
+          className={CONFIG_INPUT_CLS}
         />
       );
   }
+}
+
+/** Number input with a local text draft. Without it, clearing the box snapped
+ *  back to the field default (or to 0 via Number("")), so retyping "5" over
+ *  "10" produced "105"/"05". The committed value is `undefined` while empty. */
+function NumberFieldInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConnectorConfigField;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const external = value === "" || value == null ? "" : String(value);
+  const [text, setText] = useState(external);
+  // Re-sync when the value changes from outside (revert, preset load…), but
+  // leave in-progress text like "1." alone when it already means the same.
+  useEffect(() => {
+    setText((prev) =>
+      (prev === "") === (external === "") && Number(prev) === Number(external) ? prev : external,
+    );
+  }, [external]);
+
+  return (
+    <input
+      type="number"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        if (e.target.value === "") onChange(undefined);
+        else if (!Number.isNaN(Number(e.target.value))) onChange(Number(e.target.value));
+      }}
+      placeholder={field.default != null ? `Default: ${String(field.default)}` : field.label}
+      aria-label={field.label}
+      className={cn(CONFIG_INPUT_CLS, "tabular-nums")}
+    />
+  );
 }
 
 /** Remote-select: dropdown populated by an async callback. Auto-fetches on
@@ -154,7 +202,7 @@ function RemoteSelectInput({
 
   const load = async () => {
     if (!onLoadOptions) {
-      setError("No loader wired");
+      setError("Options can't be loaded here — set this field from Data sources instead.");
       return;
     }
     // Guard: if dependency fields are empty, don't bother calling — most
@@ -174,7 +222,11 @@ function RemoteSelectInput({
       setOptions(opts);
     } catch (e) {
       if (myId !== reqIdRef.current) return;
-      setError(e instanceof Error ? e.message : "Failed to load options");
+      setError(
+        e instanceof Error
+          ? `Couldn't load options: ${e.message}`
+          : "Couldn't load options — check the connection and retry.",
+      );
       setOptions(null);
     } finally {
       if (myId === reqIdRef.current) setLoading(false);
@@ -198,9 +250,12 @@ function RemoteSelectInput({
           value={valueStr}
           onChange={(e) => onChange(e.target.value)}
           disabled={loading || !hasOptions}
+          aria-label={field.label}
+          aria-busy={loading}
           className={cn(
-            "flex-1 bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm",
-            hasOptions ? "text-surface-200" : "text-surface-500",
+            CONFIG_INPUT_CLS,
+            "flex-1 w-auto min-w-0",
+            !hasOptions && "text-surface-500",
           )}
         >
           {!hasOptions && (
@@ -210,7 +265,7 @@ function RemoteSelectInput({
                 : depsNotReady
                   ? (field.placeholder ?? "Waiting for dependencies…")
                   : error
-                    ? "Failed to load"
+                    ? "Couldn't load options"
                     : options && options.length === 0
                       ? "No options available"
                       : placeholder}
@@ -236,20 +291,21 @@ function RemoteSelectInput({
           onClick={load}
           disabled={loading}
           className={cn(
-            "shrink-0 px-2 rounded-md border border-surface-700",
+            "shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-surface-700 transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
             loading
-              ? "text-surface-600"
+              ? "text-surface-600 cursor-not-allowed"
               : "text-surface-400 hover:text-surface-100 hover:bg-surface-800 cursor-pointer",
           )}
-          title="Refresh"
-          aria-label="Refresh options"
+          title="Reload options"
+          aria-label={`Reload ${field.label} options`}
         >
-          <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
         </button>
       </div>
       {error && (
-        <p className="flex items-center gap-1 text-xs text-red-400 pl-1">
-          <AlertCircle size={12} />
+        <p role="alert" className="flex items-start gap-1 text-xs text-danger-default pl-1">
+          <AlertCircle size={12} className="mt-0.5 shrink-0" />
           {error}
         </p>
       )}
@@ -293,53 +349,50 @@ function DateFieldInput({
     if (next === "relative") {
       onChange("{{today}}");
     } else {
-      const today = new Date();
-      const iso = today.toISOString().slice(0, 10);
+      // Local calendar date — toISOString() is UTC and lands on the wrong
+      // day for anyone west of Greenwich in the evening.
+      const d = new Date();
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       onChange(iso);
     }
   };
 
   return (
     <div className="space-y-1">
-      <div className="flex gap-1">
-        <button
-          type="button"
-          onClick={() => setMode("fixed")}
-          className={cn(
-            "px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
-            mode === "fixed"
-              ? "bg-accent-500/20 text-accent-300"
-              : "bg-surface-800 text-surface-500 hover:text-surface-300",
-          )}
-        >
-          Fixed
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("relative")}
-          className={cn(
-            "px-2 py-1 text-xs rounded-md transition-colors cursor-pointer",
-            mode === "relative"
-              ? "bg-accent-500/20 text-accent-300"
-              : "bg-surface-800 text-surface-500 hover:text-surface-300",
-          )}
-        >
-          Relative
-        </button>
+      <div className="flex gap-1" role="group" aria-label="Date mode">
+        {(["fixed", "relative"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setMode(m)}
+            aria-pressed={mode === m}
+            className={cn(
+              "px-2 h-7 text-xs font-medium rounded-md transition-colors cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
+              mode === m
+                ? "bg-accent-500/20 text-accent-400"
+                : "bg-surface-800 text-surface-400 hover:text-surface-200",
+            )}
+          >
+            {m === "fixed" ? "Fixed date" : "Relative"}
+          </button>
+        ))}
       </div>
       {mode === "fixed" ? (
         <input
           type="date"
           value={isDateMacro(str) ? "" : str}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+          aria-label="Date"
+          className={cn(CONFIG_INPUT_CLS, "tabular-nums")}
         />
       ) : (
         <>
           <select
             value={isDateMacro(str) ? str : "{{today}}"}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full bg-surface-800 border border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-200"
+            aria-label="Relative date"
+            className={CONFIG_INPUT_CLS}
           >
             <optgroup label="Relative">
               {KNOWN_MACROS.filter((m) => m.group === "relative").map((m) => (
@@ -358,8 +411,8 @@ function DateFieldInput({
             </optgroup>
           </select>
           {resolvedPreview && (
-            <p className="text-xs text-surface-500 pl-1 tabular-nums">
-              → {resolvedPreview}
+            <p className="text-xs text-surface-400 pl-1 tabular-nums">
+              Currently {resolvedPreview}
             </p>
           )}
         </>

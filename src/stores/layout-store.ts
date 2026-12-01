@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { syncStorage } from "@/core/storage/chrome-storage.js";
+import { persistSyncStorage } from "./persist-storage.js";
 import { DEFAULT_GRID_CONFIG, type GridConfig } from "@/core/types/grid.js";
 import type { WidgetConfig } from "@/core/types/widget.js";
 
@@ -18,7 +18,7 @@ export const useLayoutStore = create<LayoutStore>()(
     }),
     {
       name: "nova-tab-layout",
-      storage: syncStorage,
+      storage: persistSyncStorage,
       version: 1,
       migrate: (persisted: any) => {
         // v0 → v1: change default compactType from "vertical" to null (free placement)

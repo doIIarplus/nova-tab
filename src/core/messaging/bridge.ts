@@ -43,9 +43,19 @@ export function onMessage(
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: BridgeResponse) => void,
   ) => {
-    const result = handler(message, sender);
+    let result: ReturnType<typeof handler>;
+    try {
+      result = handler(message, sender);
+    } catch (e) {
+      sendResponse({ ok: false, error: e instanceof Error ? e.message : "Handler failed" });
+      return false;
+    }
     if (result instanceof Promise) {
-      result.then(sendResponse);
+      // Always answer, even when the handler rejects — otherwise the sender
+      // waits for a response that never comes.
+      result
+        .then(sendResponse)
+        .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : "Handler failed" }));
       return true;
     }
     if (result) {

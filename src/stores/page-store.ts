@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { syncStorage } from "@/core/storage/chrome-storage.js";
+import { persistSyncStorage } from "./persist-storage.js";
 
 export interface Page {
   id: string;
@@ -14,8 +14,17 @@ interface PageStore {
   setCurrentPage: (id: string) => void;
   addPage: (name: string) => string;
   removePage: (id: string) => void;
-  updatePage: (id: string, updates: Partial<Pick<Page, "name">>) => void;
+  updatePage: (id: string, updates: Partial<Pick<Page, "name" | "lockType">>) => void;
   reorderPages: (ids: string[]) => void;
+}
+
+/** Page to land on: home if it's unlocked, else the first unlocked page,
+ *  else home / the first page (the grid then shows its unlock prompt). */
+function pickLandingPage(pages: Page[]): string {
+  const home = pages.find((p) => p.id === "home");
+  if (home && !home.lockType) return home.id;
+  const open = pages.find((p) => !p.lockType);
+  return open?.id ?? home?.id ?? pages[0]?.id ?? "home";
 }
 
 export const usePageStore = create<PageStore>()(
@@ -42,7 +51,7 @@ export const usePageStore = create<PageStore>()(
         set({
           pages: remaining,
           currentPageId:
-            currentPageId === id ? remaining[0]!.id : currentPageId,
+            currentPageId === id ? pickLandingPage(remaining) : currentPageId,
         });
       },
 
@@ -56,27 +65,32 @@ export const usePageStore = create<PageStore>()(
       reorderPages: (ids) =>
         set((s) => {
           const byId = new Map(s.pages.map((p) => [p.id, p]));
-          return {
-            pages: ids.map((id) => byId.get(id)!).filter(Boolean),
-          };
+          const ordered = ids.map((id) => byId.get(id)).filter((p): p is Page => !!p);
+          // Never drop pages that a partial id list forgot to mention.
+          for (const p of s.pages) if (!ids.includes(p.id)) ordered.push(p);
+          const unchanged = ordered.every((p, i) => p === s.pages[i]);
+          return unchanged ? s : { pages: ordered };
         }),
     }),
     {
       name: "nova-tab-pages",
       version: 1,
-      storage: syncStorage,
+      storage: persistSyncStorage,
       migrate: (persisted: any) => {
         // v0 → v1: lockType field added to Page (undefined = no lock)
         // No transform needed — existing pages without lockType work as-is
         return persisted;
       },
-      // Always boot on the home page (or first available page if home was
-      // deleted). Per-tab navigation away from home is intentional but not
+      // Always boot on the home page (or the first page if home was deleted).
+      // Locked pages are skipped when possible so a new tab never opens onto
+      // a page that needs unlocking. Per-tab navigation is intentionally not
       // sticky across new-tab opens.
       merge: (persisted, current) => {
         const merged = { ...current, ...(persisted as PageStore) };
-        const home = merged.pages.find((p) => p.id === "home");
-        merged.currentPageId = home?.id ?? merged.pages[0]?.id ?? "home";
+        if (!Array.isArray(merged.pages) || merged.pages.length === 0) {
+          merged.pages = current.pages;
+        }
+        merged.currentPageId = pickLandingPage(merged.pages);
         return merged;
       },
     },

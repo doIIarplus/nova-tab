@@ -4,6 +4,24 @@
 
 import type { DataTable, NormalizedRecord, DataFieldDescriptor } from "@/core/types/common.js";
 import type { WindowFunctionStep } from "@/core/types/transform.js";
+import { compareRowsBy, keyOf } from "./compare.js";
+
+/** Output descriptor: lag/lead return the source column's values, so they
+ *  keep its type (a lagged date is still a date); the rest are numeric. */
+export function windowOutputDescriptor(
+  step: WindowFunctionStep,
+  inputFields: Record<string, DataFieldDescriptor>,
+): DataFieldDescriptor {
+  const label = step.outputLabel ?? step.outputField;
+  const src = inputFields[step.sourceField];
+  if ((step.function === "lag" || step.function === "lead") && src) {
+    return { ...src, label };
+  }
+  if ((step.function === "running_total" || step.function === "moving_avg") && src?.type === "currency") {
+    return { ...src, label };
+  }
+  return { type: "number", label };
+}
 
 export function executeWindowFunction(
   table: DataTable,
@@ -11,27 +29,13 @@ export function executeWindowFunction(
 ): DataTable {
   const fields: Record<string, DataFieldDescriptor> = {
     ...table.fields,
-    [step.outputField]: {
-      type: "number",
-      label: step.outputLabel ?? step.outputField,
-    },
+    [step.outputField]: windowOutputDescriptor(step, table.fields),
   };
 
   // Sort rows if orderBy specified
   let rows = [...table.rows];
   if (step.orderBy && step.orderBy.length > 0) {
-    rows.sort((a, b) => {
-      for (const { field, direction } of step.orderBy!) {
-        const av = a[field];
-        const bv = b[field];
-        if (av === bv) continue;
-        if (av === null || av === undefined) return 1;
-        if (bv === null || bv === undefined) return -1;
-        const cmp = av < bv ? -1 : 1;
-        return direction === "asc" ? cmp : -cmp;
-      }
-      return 0;
-    });
+    rows.sort((a, b) => compareRowsBy(a, b, step.orderBy!));
   }
 
   // Partition rows
@@ -56,7 +60,7 @@ function partitionRows(
   }
   const groups = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
-    const key = partitionBy.map((f) => String(row[f] ?? "")).join("||");
+    const key = partitionBy.map((f) => keyOf(row[f])).join("");
     const group = groups.get(key) ?? [];
     group.push(row);
     groups.set(key, group);
@@ -97,18 +101,27 @@ function applyWindowFunction(
     }
 
     case "moving_avg": {
-      const windowSize = step.windowSize ?? 3;
+      const windowSize = Math.max(1, Math.floor(Number(step.windowSize) || 3));
       return partition.map((row, i) => {
         const start = Math.max(0, i - windowSize + 1);
-        const window = partition.slice(start, i + 1);
-        const nums = window.map((r) => Number(r[step.sourceField]) || 0);
-        const avg = nums.reduce((s, n) => s + n, 0) / nums.length;
-        return { ...row, [step.outputField]: Math.round(avg * 100) / 100 };
+        // Skip missing values instead of averaging them in as zeros — a
+        // night without sleep data shouldn't drag the 7-day average down.
+        const nums = partition
+          .slice(start, i + 1)
+          .map((r) => r[step.sourceField])
+          .filter((v) => v !== null && v !== undefined && v !== "")
+          .map(Number)
+          .filter((n) => !isNaN(n));
+        const avg = nums.length > 0 ? nums.reduce((s, n) => s + n, 0) / nums.length : null;
+        return {
+          ...row,
+          [step.outputField]: avg === null ? null : Math.round(avg * 100) / 100,
+        };
       });
     }
 
     case "lag": {
-      const offset = step.windowSize ?? 1;
+      const offset = Math.max(1, Math.floor(Number(step.windowSize) || 1));
       return partition.map((row, i) => ({
         ...row,
         [step.outputField]: i >= offset
@@ -118,7 +131,7 @@ function applyWindowFunction(
     }
 
     case "lead": {
-      const offset = step.windowSize ?? 1;
+      const offset = Math.max(1, Math.floor(Number(step.windowSize) || 1));
       return partition.map((row, i) => ({
         ...row,
         [step.outputField]: i + offset < partition.length

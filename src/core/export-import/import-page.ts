@@ -216,7 +216,12 @@ export async function executeImport(
         const { encryptValue } = await import("@/core/crypto/vault.js");
         const plaintext = typeof data === "string" ? data : JSON.stringify(data);
         const value = await encryptValue(plaintext);
-        await storage.set({ [key]: value });
+        // encryptValue hands back the plaintext string when no vault is set
+        // up. Structured state (card benefits) must then be stored as the
+        // object itself — readers only JSON.parse *encrypted* values, so a
+        // JSON string would load as garbage.
+        const toStore = typeof value === "string" && typeof data !== "string" ? data : value;
+        await storage.set({ [key]: toStore });
       } else {
         localStorage.setItem(key, JSON.stringify(data));
       }

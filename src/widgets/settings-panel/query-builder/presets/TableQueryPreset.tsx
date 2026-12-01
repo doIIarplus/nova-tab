@@ -4,6 +4,7 @@ import type { TransformStep, FilterCondition } from "@/core/types/transform.js";
 import { FilterStepEditor } from "../steps/FilterStepEditor.js";
 import { SortStepEditor } from "../steps/SortStepEditor.js";
 import { LimitStepEditor } from "../steps/LimitStepEditor.js";
+import { QB_SECTION_LABEL } from "../shared/FieldPicker.js";
 
 interface SortEntry {
   field: string;
@@ -65,9 +66,9 @@ export function TableQueryPreset({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="space-y-1.5">
-        <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Filter</span>
+        <span className={QB_SECTION_LABEL}>Filter</span>
         <FilterStepEditor
           conditions={conditions}
           logic={logic}
@@ -78,7 +79,7 @@ export function TableQueryPreset({
 
       {showSort && (
         <div className="space-y-1.5">
-          <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Sort</span>
+          <span className={QB_SECTION_LABEL}>Sort</span>
           <SortStepEditor
             sorts={sorts}
             fields={fields}
@@ -90,15 +91,15 @@ export function TableQueryPreset({
       {showLimit && (
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-surface-400 uppercase tracking-wide">Limit</span>
-            <label className="flex items-center gap-1 text-xs text-surface-500">
+            <span className={QB_SECTION_LABEL}>Limit rows</span>
+            <label className="flex items-center gap-1.5 text-sm text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={hasLimit}
                 onChange={(e) => { setHasLimit(e.target.checked); apply(conditions, logic, sorts, limitCount, limitOffset, e.target.checked); }}
-                className="rounded"
+                className="w-4 h-4 rounded-md accent-[var(--color-accent-500)] cursor-pointer"
               />
-              Enable
+              On
             </label>
           </div>
           {hasLimit && (

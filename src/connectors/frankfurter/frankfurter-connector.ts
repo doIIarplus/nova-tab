@@ -44,37 +44,53 @@ export class FrankfurterConnector extends BaseConnector {
     options: Record<string, unknown>,
     _credential: StoredCredential,
   ): Promise<FetchResult> {
-    const base = ((options.base as string) ?? "USD").trim().toUpperCase();
-    const targets = ((options.targets as string) ?? "EUR")
-      .split(",")
+    const base = (typeof options.base === "string" && options.base.trim() ? options.base : "USD")
+      .trim()
+      .toUpperCase();
+    // The API rejects the whole request if the base currency is also listed
+    // as a target, or if a code is malformed.
+    const targetList = (typeof options.targets === "string" && options.targets.trim() ? options.targets : "EUR")
+      .split(/[,\s]+/)
       .map((s) => s.trim().toUpperCase())
-      .filter(Boolean)
-      .join(",");
+      .filter((c) => /^[A-Z]{3}$/.test(c) && c !== base);
+    const targets = [...new Set(targetList)].join(",");
     const mode = (options.mode as string) ?? "history";
 
-    if (!base || !targets) {
-      return this.error("CONFIG_INVALID", "Base and target currencies are required");
+    if (!/^[A-Z]{3}$/.test(base) || !targets) {
+      return this.error(
+        "CONFIG_INVALID",
+        "Enter a 3-letter base currency and at least one different target currency (e.g. USD → EUR, GBP).",
+      );
     }
 
     try {
       let url: string;
       if (mode === "latest") {
-        url = `https://api.frankfurter.app/latest?from=${base}&to=${targets}`;
+        url = `https://api.frankfurter.app/latest?from=${encodeURIComponent(base)}&to=${encodeURIComponent(targets)}`;
       } else {
         const days = mode === "history-365" ? 365 : mode === "history-90" ? 90 : 30;
         const end = new Date();
         const start = new Date();
         start.setDate(start.getDate() - days);
         const fmt = (d: Date) => d.toISOString().slice(0, 10);
-        url = `https://api.frankfurter.app/${fmt(start)}..${fmt(end)}?from=${base}&to=${targets}`;
+        url = `https://api.frankfurter.app/${fmt(start)}..${fmt(end)}?from=${encodeURIComponent(base)}&to=${encodeURIComponent(targets)}`;
       }
 
       const res = await fetch(url);
       if (!res.ok) {
+        if (res.status === 404 || res.status === 422) {
+          return this.error(
+            "CONFIG_INVALID",
+            "Frankfurter doesn't support one of these currencies — check the currency codes.",
+          );
+        }
         return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`);
       }
 
       const json = await res.json();
+      if (!json || typeof json.rates !== "object" || json.rates === null) {
+        return this.error("API_ERROR", "Unexpected response format");
+      }
       const records: Record<string, string | number | boolean | null>[] = [];
 
       if (mode === "latest") {

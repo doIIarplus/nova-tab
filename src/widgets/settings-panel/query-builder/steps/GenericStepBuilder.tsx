@@ -5,14 +5,20 @@ import type { TransformStep } from "@/core/types/transform.js";
 import { FilterStepEditor } from "./FilterStepEditor.js";
 import { SortStepEditor } from "./SortStepEditor.js";
 import { LimitStepEditor } from "./LimitStepEditor.js";
+import { QB_ICON_BTN, QB_SELECT } from "../shared/FieldPicker.js";
+
+const STEP_FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40";
+const MOVE_BTN =
+  "w-7 h-7 shrink-0 flex items-center justify-center rounded-md text-surface-500 hover:text-surface-200 hover:bg-surface-800 " +
+  "transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed " + STEP_FOCUS;
 
 const STEP_TYPES: { value: TransformStep["type"]; label: string }[] = [
   { value: "filter", label: "Filter" },
   { value: "sort", label: "Sort" },
   { value: "limit", label: "Limit" },
-  { value: "select_fields", label: "Select Fields" },
-  { value: "rename_field", label: "Rename Field" },
-  { value: "computed_field", label: "Computed Field" },
+  { value: "select_fields", label: "Choose columns" },
+  { value: "rename_field", label: "Rename columns" },
+  { value: "computed_field", label: "Computed column" },
 ];
 
 function stepLabel(step: TransformStep): string {
@@ -23,21 +29,24 @@ function stepLabel(step: TransformStep): string {
     case "group_by": return `Group by ${step.groupFields.join(", ")}`;
     case "aggregate": return `Aggregate (${step.aggregations.length})`;
     case "time_series_bucket": return `Time bucket: ${step.bucket} on ${step.dateField}`;
-    case "select_fields": return `Select ${step.fields.length} fields`;
-    case "rename_field": return `Rename ${Object.keys(step.renames).length} fields`;
-    case "computed_field": return `Computed: ${step.outputLabel}`;
+    case "select_fields": return `Keep ${step.fields.length} column${step.fields.length === 1 ? "" : "s"}`;
+    case "rename_field": return `Rename ${Object.keys(step.renames).length} column${Object.keys(step.renames).length === 1 ? "" : "s"}`;
+    case "computed_field": return `Computed: ${step.outputLabel || step.outputField}`;
+    case "having": return `Having (${step.conditions.length} condition${step.conditions.length !== 1 ? "s" : ""})`;
     default: return step.type;
   }
 }
 
-function newStep(type: TransformStep["type"]): TransformStep {
+function newStep(type: TransformStep["type"], fieldKeys: string[]): TransformStep {
   switch (type) {
     case "filter": return { type: "filter", conditions: [], logic: "and" };
     case "sort": return { type: "sort", sorts: [] };
     case "limit": return { type: "limit", count: 100 };
-    case "select_fields": return { type: "select_fields", fields: [] };
+    // Start with every column kept — an empty list emptied the widget the
+    // moment the step was added.
+    case "select_fields": return { type: "select_fields", fields: [...fieldKeys] };
     case "rename_field": return { type: "rename_field", renames: {} };
-    case "computed_field": return { type: "computed_field", outputField: "new_field", outputLabel: "New Field", outputType: "string", expression: "" };
+    case "computed_field": return { type: "computed_field", outputField: "new_field", outputLabel: "New field", outputType: "string", expression: "" };
     default: return { type: "filter", conditions: [], logic: "and" };
   }
 }
@@ -71,7 +80,7 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
   };
 
   const addStep = (type: TransformStep["type"]) => {
-    const next = [...steps, newStep(type)];
+    const next = [...steps, newStep(type, Object.keys(fields))];
     onChange(next);
     setOpenStep(next.length - 1);
   };
@@ -80,14 +89,20 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
     <div className="border-t border-surface-700/30 pt-2">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1 text-xs text-surface-500 hover:text-surface-300"
+        aria-expanded={expanded}
+        className={`flex items-center gap-1 text-sm font-medium text-surface-300 hover:text-surface-100 cursor-pointer rounded-md ${STEP_FOCUS}`}
       >
-        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        Advanced: Custom pipeline steps
+        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        Advanced: all pipeline steps
         {steps.length > 0 && (
-          <span className="ml-1 text-surface-600">({steps.length})</span>
+          <span className="ml-1 text-xs font-normal text-surface-500 tabular-nums">({steps.length})</span>
         )}
       </button>
+      {expanded && (
+        <p className="text-xs text-surface-500 mt-1">
+          Steps run top to bottom. The presets above edit their own steps; anything you add here is kept.
+        </p>
+      )}
 
       {expanded && (
         <div className="mt-2 space-y-1">
@@ -96,19 +111,20 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
               <div className="flex items-center gap-1 px-2 py-1.5">
                 <button
                   onClick={() => setOpenStep(openStep === i ? null : i)}
-                  className="flex-1 text-left text-xs text-surface-300 truncate"
+                  aria-expanded={openStep === i}
+                  className={`flex-1 text-left text-sm text-surface-200 truncate h-7 rounded-md cursor-pointer ${STEP_FOCUS}`}
                 >
-                  <span className="text-surface-600 mr-1">{i + 1}.</span>
+                  <span className="text-surface-500 mr-1 tabular-nums">{i + 1}.</span>
                   {stepLabel(step)}
                 </button>
-                <button onClick={() => moveStep(i, -1)} disabled={i === 0} className="p-0.5 text-surface-600 hover:text-surface-300 disabled:opacity-30">
-                  <ArrowUp size={12} />
+                <button onClick={() => moveStep(i, -1)} disabled={i === 0} aria-label={`Move step ${i + 1} up`} className={MOVE_BTN}>
+                  <ArrowUp size={14} />
                 </button>
-                <button onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} className="p-0.5 text-surface-600 hover:text-surface-300 disabled:opacity-30">
-                  <ArrowDown size={12} />
+                <button onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} aria-label={`Move step ${i + 1} down`} className={MOVE_BTN}>
+                  <ArrowDown size={14} />
                 </button>
-                <button onClick={() => removeStep(i)} className="p-0.5 text-surface-600 hover:text-red-400">
-                  <Trash2 size={12} />
+                <button onClick={() => removeStep(i)} aria-label={`Remove step ${i + 1}`} className={QB_ICON_BTN}>
+                  <Trash2 size={14} />
                 </button>
               </div>
 
@@ -129,9 +145,10 @@ export function GenericStepBuilder({ steps, fields, onChange }: GenericStepBuild
                   e.target.value = "";
                 }
               }}
-              className="bg-surface-850 border border-surface-700/50 rounded-lg px-2 py-1 text-xs text-surface-400 outline-none"
+              aria-label="Add a pipeline step"
+              className={QB_SELECT}
             >
-              <option value="" disabled>+ Add step...</option>
+              <option value="" disabled>Add a step…</option>
               {STEP_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>{t.label}</option>
               ))}
@@ -176,7 +193,7 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
       return (
         <div className="space-y-1">
           {fieldEntries.map(([key, desc]) => (
-            <label key={key} className="flex items-center gap-1.5 text-xs text-surface-300">
+            <label key={key} className="flex items-center gap-2 text-sm text-surface-200 py-0.5 cursor-pointer">
               <input
                 type="checkbox"
                 checked={step.fields.includes(key)}
@@ -186,7 +203,7 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
                     : step.fields.filter((f) => f !== key);
                   onChange({ ...step, fields: next });
                 }}
-                className="rounded"
+                className="w-4 h-4 rounded-md accent-[var(--color-accent-500)] cursor-pointer"
               />
               {desc.label || key}
             </label>
@@ -198,8 +215,8 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
         <div className="space-y-1">
           {fieldEntries.map(([key, desc]) => (
             <div key={key} className="flex items-center gap-1.5">
-              <span className="text-xs text-surface-500 w-24 truncate">{desc.label || key}</span>
-              <span className="text-xs text-surface-600">→</span>
+              <span className="text-xs text-surface-300 w-28 truncate" title={key}>{desc.label || key}</span>
+              <span className="text-xs text-surface-500" aria-hidden="true">→</span>
               <input
                 type="text"
                 value={step.renames[key] ?? ""}
@@ -210,7 +227,8 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
                   else delete renames[key];
                   onChange({ ...step, renames });
                 }}
-                className="flex-1 bg-surface-850 border border-surface-700/50 rounded px-1.5 py-0.5 text-xs text-surface-200 outline-none min-w-0"
+                aria-label={`New name for ${desc.label || key}`}
+                className={`flex-1 min-w-0 ${QB_SELECT}`}
               />
             </div>
           ))}
@@ -225,12 +243,14 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
               value={step.outputField}
               onChange={(e) => onChange({ ...step, outputField: e.target.value.replace(/[^a-zA-Z0-9_]/g, "_") })}
               placeholder="field_name"
-              className="flex-1 bg-surface-850 border border-surface-700/50 rounded px-1.5 py-1 text-xs text-surface-200 outline-none"
+              aria-label="Column key"
+              className={`flex-1 min-w-0 font-mono ${QB_SELECT}`}
             />
             <select
               value={step.outputType}
               onChange={(e) => onChange({ ...step, outputType: e.target.value as DataFieldDescriptor["type"] })}
-              className="w-[80px] bg-surface-850 border border-surface-700/50 rounded px-1.5 py-1 text-xs text-surface-200 outline-none"
+              aria-label="Column type"
+              className={`w-[104px] ${QB_SELECT}`}
             >
               <option value="string">String</option>
               <option value="number">Number</option>
@@ -243,18 +263,20 @@ function StepInlineEditor({ step, fields, onChange }: { step: TransformStep; fie
             value={step.outputLabel}
             onChange={(e) => onChange({ ...step, outputLabel: e.target.value })}
             placeholder="Display label"
-            className="w-full bg-surface-850 border border-surface-700/50 rounded px-1.5 py-1 text-xs text-surface-200 outline-none"
+            aria-label="Column label"
+            className={`w-full ${QB_SELECT}`}
           />
           <textarea
             value={step.expression}
             onChange={(e) => onChange({ ...step, expression: e.target.value })}
             placeholder="Expression, e.g. row.price * row.quantity"
             rows={2}
-            className="w-full bg-surface-850 border border-surface-700/50 rounded px-1.5 py-1 text-xs text-surface-200 outline-none resize-none font-mono"
+            aria-label="Expression"
+            className="w-full bg-surface-850 border border-surface-700 rounded-md px-2 py-1.5 text-sm text-surface-100 outline-none resize-none font-mono focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
           />
         </div>
       );
     default:
-      return <p className="text-xs text-surface-500">No editor for this step type.</p>;
+      return <p className="text-xs text-surface-500">This step was set up by a preset above — edit it there, or remove it here.</p>;
   }
 }

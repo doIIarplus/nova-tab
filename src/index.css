@@ -18,6 +18,30 @@
   --color-accent-400: oklch(0.75 0.15 250);
   --color-accent-500: oklch(0.65 0.18 250);
   --color-accent-600: oklch(0.55 0.18 250);
+
+  /* Semantic status ramps (STYLE_GUIDE §2.3).
+     -default: icon/emphasis text · -strong: brighter emphasis
+     -muted: container tint      · -subtle: ring/border tint
+     Light-mode values are overridden below so contrast holds on pale surfaces. */
+  --color-success-default: oklch(0.76 0.16 160);
+  --color-success-strong: oklch(0.84 0.15 160);
+  --color-success-muted: color-mix(in oklch, var(--color-success-default) 14%, transparent);
+  --color-success-subtle: color-mix(in oklch, var(--color-success-default) 32%, transparent);
+
+  --color-warning-default: oklch(0.82 0.15 80);
+  --color-warning-strong: oklch(0.88 0.14 85);
+  --color-warning-muted: color-mix(in oklch, var(--color-warning-default) 14%, transparent);
+  --color-warning-subtle: color-mix(in oklch, var(--color-warning-default) 32%, transparent);
+
+  --color-danger-default: oklch(0.72 0.17 15);
+  --color-danger-strong: oklch(0.80 0.15 15);
+  --color-danger-muted: color-mix(in oklch, var(--color-danger-default) 14%, transparent);
+  --color-danger-subtle: color-mix(in oklch, var(--color-danger-default) 32%, transparent);
+
+  --color-info-default: oklch(0.76 0.12 230);
+  --color-info-strong: oklch(0.84 0.11 230);
+  --color-info-muted: color-mix(in oklch, var(--color-info-default) 14%, transparent);
+  --color-info-subtle: color-mix(in oklch, var(--color-info-default) 32%, transparent);
 }
 
 :root {
@@ -38,8 +62,8 @@ body {
   --color-surface-100: oklch(0.16 0.03 260);
   --color-surface-200: oklch(0.35 0.03 260);
   --color-surface-300: oklch(0.45 0.03 260);
-  --color-surface-400: oklch(0.55 0.03 260);
-  --color-surface-500: oklch(0.60 0.03 260);
+  --color-surface-400: oklch(0.50 0.03 260);
+  --color-surface-500: oklch(0.54 0.03 260);
   --color-surface-600: oklch(0.65 0.03 260);
   --color-surface-700: oklch(0.82 0.02 260);
   --color-surface-800: oklch(0.90 0.01 260);
@@ -50,21 +74,32 @@ body {
   --color-accent-400: oklch(0.55 0.20 250);
   --color-accent-500: oklch(0.50 0.22 250);
   --color-accent-600: oklch(0.45 0.22 250);
+
+  --color-success-default: oklch(0.52 0.14 160);
+  --color-success-strong: oklch(0.44 0.13 160);
+  --color-warning-default: oklch(0.58 0.14 70);
+  --color-warning-strong: oklch(0.50 0.13 65);
+  --color-danger-default: oklch(0.55 0.20 20);
+  --color-danger-strong: oklch(0.47 0.19 20);
+  --color-info-default: oklch(0.53 0.14 240);
+  --color-info-strong: oklch(0.45 0.13 240);
 }
 
 /* Shared input / select styling — theme-aware */
 .input {
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 6px; /* rounded-md — STYLE_GUIDE §4 inputs */
   border: 1px solid var(--color-surface-700);
   background-color: var(--color-surface-800);
   color: var(--color-surface-200);
-  font-size: 13px;
+  font-size: 0.875rem; /* text-sm (13px was off-scale, and ignored text size) */
+  line-height: 1.25rem;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 .input:focus {
   border-color: var(--color-accent-500);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-accent-500) 30%, transparent);
 }
 .input::placeholder {
   color: var(--color-surface-500);

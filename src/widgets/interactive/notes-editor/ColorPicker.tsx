@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { Ban } from "lucide-react";
 import { cn } from "@/lib/cn.js";
 
 const TEXT_COLORS = [
@@ -41,15 +42,7 @@ export function ColorPicker({ mode, activeColor, onSelect, onClose }: ColorPicke
   const anchorRef = useRef<HTMLDivElement>(null);
   const colors = mode === "text" ? TEXT_COLORS : HIGHLIGHT_COLORS;
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [onClose]);
+  useDismiss(ref, onClose);
 
   // The anchor div is invisible — just marks where the button is in the DOM
   // The actual popover is portalled to document.body
@@ -57,20 +50,24 @@ export function ColorPicker({ mode, activeColor, onSelect, onClose }: ColorPicke
     <>
       <div ref={anchorRef} className="absolute inset-0 pointer-events-none" />
       <PickerPortal anchorRef={anchorRef} innerRef={ref}>
-        <p className="text-xs text-surface-500 px-1 mb-2">
-          {mode === "text" ? "Text Color" : "Highlight"}
+        <p className="text-xs font-medium text-surface-400 px-1 mb-2">
+          {mode === "text" ? "Text color" : "Highlight"}
         </p>
         <div className="grid grid-cols-4 gap-1.5">
           {colors.map((c) => (
             <button
               key={c.label}
+              type="button"
               title={c.label}
+              aria-label={c.label}
+              aria-pressed={activeColor === c.value}
               onClick={() => {
                 onSelect(c.value);
                 onClose();
               }}
               className={cn(
                 "w-7 h-7 rounded-md border transition-all cursor-pointer flex items-center justify-center",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                 activeColor === c.value
                   ? "border-accent-400 ring-1 ring-accent-400/50 scale-110"
                   : "border-surface-700/50 hover:border-surface-500 hover:scale-105",
@@ -80,12 +77,12 @@ export function ColorPicker({ mode, activeColor, onSelect, onClose }: ColorPicke
               }}
             >
               {!c.value && (
-                <span className="text-xs text-surface-400">
-                  {mode === "text" ? "Aa" : "x"}
+                <span className="text-xs text-surface-400" aria-hidden>
+                  {mode === "text" ? "Aa" : <Ban size={14} />}
                 </span>
               )}
               {mode === "text" && c.value && (
-                <span style={{ color: c.value }} className="text-xs font-bold">A</span>
+                <span style={{ color: c.value }} className="text-sm font-semibold" aria-hidden>A</span>
               )}
             </button>
           ))}
@@ -100,8 +97,8 @@ export const FONT_SIZES = [
   { label: "Small", value: "0.85em" },
   { label: "Normal", value: null },
   { label: "Large", value: "1.2em" },
-  { label: "XL", value: "1.5em" },
-  { label: "2XL", value: "2em" },
+  { label: "Extra large", value: "1.5em" },
+  { label: "Huge", value: "2em" },
 ];
 
 interface FontSizePickerProps {
@@ -114,15 +111,7 @@ export function FontSizePicker({ activeSize, onSelect, onClose }: FontSizePicker
   const ref = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [onClose]);
+  useDismiss(ref, onClose);
 
   return (
     <>
@@ -131,9 +120,12 @@ export function FontSizePicker({ activeSize, onSelect, onClose }: FontSizePicker
         {FONT_SIZES.map((s) => (
           <button
             key={s.label}
+            type="button"
+            aria-pressed={(activeSize ?? null) === s.value}
             onClick={() => { onSelect(s.value); onClose(); }}
             className={cn(
-              "w-full text-left px-2.5 py-1.5 text-xs rounded transition-colors cursor-pointer",
+              "w-full text-left px-2.5 py-1.5 text-sm rounded-md transition-colors cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
               (activeSize ?? null) === s.value
                 ? "bg-accent-500/20 text-accent-400"
                 : "text-surface-300 hover:bg-surface-800",
@@ -145,6 +137,30 @@ export function FontSizePicker({ activeSize, onSelect, onClose }: FontSizePicker
       </PickerPortal>
     </>
   );
+}
+
+/** Close on outside mousedown or Escape. `onClose` is read through a ref so an
+ *  inline callback doesn't re-subscribe the listeners on every render. */
+function useDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    function handleMouseDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current();
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeRef.current();
+      }
+    }
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [ref]);
 }
 
 /**
@@ -167,7 +183,11 @@ function PickerPortal({
       const anchor = anchorRef.current;
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      setPos({ top: rect.bottom + 4, left: rect.left });
+      // Keep the popover inside the viewport (~170px wide, ≤ 200px tall).
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 188));
+      const below = rect.bottom + 4;
+      const top = below + 200 > window.innerHeight ? Math.max(8, rect.top - 204) : below;
+      setPos({ top, left });
     }
     update();
     // Reposition if window scrolls or resizes
@@ -184,8 +204,11 @@ function PickerPortal({
   return createPortal(
     <div
       ref={innerRef}
-      className="fixed bg-surface-850 border border-surface-700/50 rounded-lg shadow-2xl p-2 z-[10000]"
+      className="fixed bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-2 z-[10000]"
       style={{ top: pos.top, left: pos.left }}
+      // Keep focus (and the selection) in the editor; otherwise the bubble menu
+      // hides on blur and the click never reaches the swatch.
+      onMouseDown={(e) => e.preventDefault()}
     >
       {children}
     </div>,

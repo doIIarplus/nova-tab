@@ -3,12 +3,15 @@
  *
  * - visualQueryToSql: deterministic SQL generation from a VisualQuery
  * - validateSql: validation using node-sql-parser (CSP-safe, no eval)
- * - sqlToVisualQuery: best-effort regex parse of simple SELECT queries
+ * - sqlToVisualQuery: strict regex parse of the simple SELECT subset the
+ *   visual builder can represent (returns null rather than dropping clauses)
+ * - pipelineToVisualQuery: rebuild a VisualQuery from a saved pipeline
  */
 
-import type { FilterCondition, AggregationDef } from "@/core/types/transform.js";
+import type { FilterCondition, AggregationDef, TransformPipeline } from "@/core/types/transform.js";
 import type { SelectedSource } from "./DatasetSelector.js";
 import type { VisualQuery } from "./VisualQueryBuilder.js";
+import type { TimeRange } from "./TimeRangePicker.js";
 
 // ─── Visual → SQL ──────────────────────────────────────
 
@@ -239,10 +242,20 @@ export async function validateSql(
 
 // ─── SQL → Visual ──────────────────────────────────────
 
+/** Thrown internally when part of the SQL has no visual equivalent. */
+class Unrepresentable extends Error {}
+
+const IDENT = String.raw`(?:\[[^\]]+\]|` + "`[^`]+`" + String.raw`|[A-Za-z_][\w.]*)`;
+const IDENT_RE = new RegExp(`^${IDENT}$`);
+
 /**
  * Attempt to parse a SQL string back into a VisualQuery.
- * Returns null if the SQL is too complex or doesn't match the expected pattern.
- * Only parses the subset that the visual builder can represent.
+ *
+ * Returns null when any part of the SQL can't be shown in the visual builder
+ * (joins, subqueries, DISTINCT, expressions, mixed AND/OR, unparseable
+ * conditions…). Returning a partial query instead used to silently drop
+ * those clauses from the visual view — and regenerate lossy SQL from it as
+ * soon as the user touched the builder.
  */
 export function sqlToVisualQuery(
   sql: string,
@@ -256,6 +269,10 @@ export function sqlToVisualQuery(
 
   // Must start with SELECT
   if (!/^SELECT\s/i.test(norm)) return null;
+  // Constructs the builder has no control for.
+  if (/^SELECT\s+DISTINCT\s/i.test(norm)) return null;
+  if (/\b(JOIN|UNION|INTERSECT|EXCEPT|OFFSET|CASE|OVER)\b/i.test(stripStrings(norm))) return null;
+  if (/\(\s*SELECT\b/i.test(norm)) return null;
 
   try {
     let rest = norm;
@@ -267,34 +284,29 @@ export function sqlToVisualQuery(
       limit = parseInt(limitMatch[1]!, 10);
       rest = rest.slice(0, limitMatch.index!).trim();
     }
+    if (/\sLIMIT\s/i.test(stripStrings(rest))) throw new Unrepresentable();
 
     // Extract ORDER BY
     const orderBy: { field: string; direction: "asc" | "desc" }[] = [];
     const orderMatch = rest.match(/\sORDER\s+BY\s+(.+)$/i);
     if (orderMatch) {
       rest = rest.slice(0, orderMatch.index!).trim();
-      const orderParts = splitTopLevel(orderMatch[1]!);
-      for (const part of orderParts) {
-        const m = part.trim().match(/^(\[?[\w.]+\]?)\s*(ASC|DESC)?$/i);
-        if (m) {
-          orderBy.push({
-            field: stripIdent(m[1]!),
-            direction: (m[2]?.toLowerCase() as "asc" | "desc") ?? "asc",
-          });
-        }
+      for (const part of splitTopLevel(orderMatch[1]!)) {
+        const m = part.trim().match(new RegExp(`^(${IDENT})(?:\\s+(ASC|DESC))?$`, "i"));
+        if (!m) throw new Unrepresentable();
+        orderBy.push({
+          field: stripIdent(m[1]!),
+          direction: (m[2]?.toLowerCase() as "asc" | "desc" | undefined) ?? "asc",
+        });
       }
     }
 
     // Extract HAVING
-    const having: { conditions: FilterCondition[]; logic: "and" | "or" } = { conditions: [], logic: "and" };
+    let having: { conditions: FilterCondition[]; logic: "and" | "or" } = { conditions: [], logic: "and" };
     const havingMatch = rest.match(/\sHAVING\s+(.+)$/i);
     if (havingMatch) {
       rest = rest.slice(0, havingMatch.index!).trim();
-      const parsed = parseWhereClause(havingMatch[1]!);
-      if (parsed) {
-        having.conditions = parsed.conditions;
-        having.logic = parsed.logic;
-      }
+      having = parseWhereClause(havingMatch[1]!);
     }
 
     // Extract GROUP BY
@@ -302,23 +314,32 @@ export function sqlToVisualQuery(
     const groupMatch = rest.match(/\sGROUP\s+BY\s+(.+)$/i);
     if (groupMatch) {
       rest = rest.slice(0, groupMatch.index!).trim();
-      groupBy.push(...splitTopLevel(groupMatch[1]!).map((p) => stripIdent(p.trim())));
-    }
-
-    // Extract WHERE
-    const where: { conditions: FilterCondition[]; logic: "and" | "or" } = { conditions: [], logic: "and" };
-    const whereMatch = rest.match(/\sWHERE\s+(.+)$/i);
-    if (whereMatch) {
-      rest = rest.slice(0, whereMatch.index!).trim();
-      const parsed = parseWhereClause(whereMatch[1]!);
-      if (parsed) {
-        where.conditions = parsed.conditions;
-        where.logic = parsed.logic;
+      for (const p of splitTopLevel(groupMatch[1]!)) {
+        const t = p.trim();
+        if (!IDENT_RE.test(t)) throw new Unrepresentable();
+        groupBy.push(stripIdent(t));
       }
     }
 
-    // Extract FROM (skip it — we don't change source selection)
-    rest = rest.replace(/\sFROM\s+.+$/i, "").trim();
+    // Extract WHERE
+    let where: { conditions: FilterCondition[]; logic: "and" | "or" } = { conditions: [], logic: "and" };
+    const whereMatch = rest.match(/\sWHERE\s+(.+)$/i);
+    if (whereMatch) {
+      rest = rest.slice(0, whereMatch.index!).trim();
+      where = parseWhereClause(whereMatch[1]!);
+    }
+
+    // FROM — source selection lives in the dataset picker; just make sure it
+    // is a plain list of table names (no subqueries / aliases with joins).
+    const fromMatch = rest.match(/\sFROM\s+(.+)$/i);
+    if (fromMatch) {
+      for (const t of splitTopLevel(fromMatch[1]!)) {
+        if (!new RegExp(`^${IDENT}(?:\\s+(?:AS\\s+)?[A-Za-z_]\\w*)?$`, "i").test(t.trim())) {
+          throw new Unrepresentable();
+        }
+      }
+      rest = rest.slice(0, fromMatch.index!).trim();
+    }
 
     // Extract SELECT columns
     const selectPart = rest.replace(/^SELECT\s+/i, "").trim();
@@ -326,35 +347,38 @@ export function sqlToVisualQuery(
     const aggregations: AggregationDef[] = [];
 
     if (selectPart !== "*") {
-      const cols = splitTopLevel(selectPart);
-      for (const col of cols) {
+      for (const col of splitTopLevel(selectPart)) {
         const trimCol = col.trim();
-        // Check for aggregation: OP(field) AS alias
+        // Aggregation: OP(field) AS alias
         const aggMatch = trimCol.match(
-          /^(COUNT|COUNT_DISTINCT|SUM|AVG|MIN|MAX|MEDIAN|P50|P95|P99|FIRST|LAST)\((\[?[\w.]+\]?)\)\s+AS\s+(\[?[\w.]+\]?)$/i,
+          new RegExp(`^(COUNT_DISTINCT|COUNT|SUM|AVG|MIN|MAX|MEDIAN|P50|P95|P99|FIRST|LAST)\\((${IDENT})\\)\\s+AS\\s+(${IDENT})$`, "i"),
         );
         if (aggMatch) {
-          const op = aggMatch[1]!.toLowerCase().replace(/ /g, "_") as AggregationDef["operation"];
+          const op = aggMatch[1]!.toLowerCase() as AggregationDef["operation"];
           aggregations.push({
             sourceField: stripIdent(aggMatch[2]!),
             operation: op,
             outputField: stripIdent(aggMatch[3]!),
             outputLabel: stripIdent(aggMatch[3]!),
           });
-        } else {
-          // Plain column
+        } else if (IDENT_RE.test(trimCol)) {
           selectFields.push(stripIdent(trimCol));
+        } else {
+          // Expression, function call, literal or "col AS alias"
+          throw new Unrepresentable();
         }
       }
     }
 
-    // If we have groupBy + aggregations, don't put groupBy fields in selectFields
-    const finalSelectFields = aggregations.length > 0
-      ? []
-      : selectFields.filter((f) => allFieldKeys.includes(f));
+    if (aggregations.length > 0 || groupBy.length > 0) {
+      // In grouped queries the only plain columns allowed are the group keys.
+      if (selectFields.some((f) => !groupBy.includes(f))) throw new Unrepresentable();
+    } else if (allFieldKeys.length > 0 && selectFields.some((f) => !allFieldKeys.includes(f))) {
+      throw new Unrepresentable();
+    }
 
     return {
-      selectFields: finalSelectFields,
+      selectFields: aggregations.length > 0 || groupBy.length > 0 ? [] : selectFields,
       where,
       groupBy,
       aggregations,
@@ -367,10 +391,106 @@ export function sqlToVisualQuery(
   }
 }
 
+/**
+ * Rebuild a VisualQuery from a pipeline saved by the workbench, so editing a
+ * visual saved query starts from what was saved instead of an empty builder
+ * (whose "Update" would then overwrite the pipeline with nothing).
+ *
+ * A filter on a single field with `gte {{now-…}}` / `lte {{now}}` is read back
+ * as the time-range preset that produced it. Returns null when the pipeline
+ * uses steps the builder can't show.
+ */
+export function pipelineToVisualQuery(
+  pipeline: TransformPipeline,
+): { query: VisualQuery; timeRange: TimeRange | null } | null {
+  const query: VisualQuery = {
+    selectFields: [],
+    where: { conditions: [], logic: "and" },
+    groupBy: [],
+    aggregations: [],
+    having: { conditions: [], logic: "and" },
+    orderBy: [],
+    limit: 1000,
+  };
+  let timeRange: TimeRange | null = null;
+  let filterCount = 0;
+
+  for (const step of pipeline.steps) {
+    switch (step.type) {
+      case "filter": {
+        const tr: TimeRange | null = timeRange ? null : filterToTimeRange(step.conditions, step.logic);
+        if (tr) {
+          timeRange = tr;
+          break;
+        }
+        filterCount++;
+        if (filterCount > 1) {
+          // Two filters only merge cleanly when both are AND.
+          if (step.logic !== "and" || query.where.logic !== "and") return null;
+          query.where.conditions.push(...step.conditions);
+        } else {
+          query.where = { conditions: [...step.conditions], logic: step.logic };
+        }
+        break;
+      }
+      case "group_by":
+        query.groupBy = [...step.groupFields];
+        query.aggregations = [...step.aggregations];
+        break;
+      case "aggregate":
+        query.aggregations = [...step.aggregations];
+        break;
+      case "having":
+        query.having = { conditions: [...step.conditions], logic: step.logic };
+        break;
+      case "sort":
+        query.orderBy = [...step.sorts];
+        break;
+      case "select_fields":
+        query.selectFields = [...step.fields];
+        break;
+      case "limit":
+        if (step.offset) return null;
+        query.limit = step.count;
+        break;
+      default:
+        return null;
+    }
+  }
+  return { query, timeRange };
+}
+
+const MACRO_PRESETS: Record<string, string> = {
+  "{{now-1h}}": "1h",
+  "{{now-6h}}": "6h",
+  "{{now-24h}}": "24h",
+  "{{now-7d}}": "7d",
+  "{{now-30d}}": "30d",
+  "{{now-90d}}": "90d",
+};
+
+function filterToTimeRange(conditions: FilterCondition[], logic: "and" | "or"): TimeRange | null {
+  if (logic !== "and" || conditions.length !== 2) return null;
+  const [a, b] = conditions;
+  if (!a || !b || a.field !== b.field || a.operator !== "gte" || b.operator !== "lte") return null;
+  if (b.value !== "{{now}}") return null;
+  const preset = typeof a.value === "string" ? MACRO_PRESETS[a.value] : undefined;
+  return preset ? { preset } : null;
+}
+
 // ─── Parsing helpers ───────────────────────────────────
 
 function stripIdent(s: string): string {
-  return s.replace(/^\[|\]$/g, "").replace(/^`|`$/g, "").trim();
+  const bare = s.replace(/^\[|\]$/g, "").replace(/^`|`$/g, "").trim();
+  // "alias.field" (inserted by the schema sidebar) → "field"; the visual
+  // builder works on the combined field list of all sources.
+  const dot = bare.lastIndexOf(".");
+  return dot >= 0 ? bare.slice(dot + 1) : bare;
+}
+
+/** Replace quoted string contents so keyword checks don't match inside them. */
+function stripStrings(s: string): string {
+  return s.replace(/'(?:[^']|'')*'/g, "''");
 }
 
 /** Split by commas that aren't inside parentheses or quotes */
@@ -396,66 +516,75 @@ function splitTopLevel(s: string): string[] {
   return result;
 }
 
-/** Parse a WHERE/HAVING clause string into conditions + logic */
-function parseWhereClause(s: string): { conditions: FilterCondition[]; logic: "and" | "or" } | null {
-  // Determine logic: split by AND or OR (top-level only)
-  const hasOr = /\bOR\b/i.test(s);
-  const hasAnd = /\bAND\b/i.test(s);
-  const logic: "and" | "or" = hasOr && !hasAnd ? "or" : "and";
+/** Parse a WHERE/HAVING clause string into conditions + logic. Throws when
+ *  the clause mixes AND/OR, uses parentheses, or has a condition the builder
+ *  can't express. */
+function parseWhereClause(s: string): { conditions: FilterCondition[]; logic: "and" | "or" } {
+  const bare = stripStrings(s);
+  if (/[()]/.test(bare)) throw new Unrepresentable();
+  const hasOr = /\bOR\b/i.test(bare);
+  const hasAnd = /\bAND\b/i.test(bare);
+  if (hasOr && hasAnd) throw new Unrepresentable();
+  const logic: "and" | "or" = hasOr ? "or" : "and";
   const splitter = logic === "or" ? /\s+OR\s+/i : /\s+AND\s+/i;
-  const parts = s.split(splitter);
 
   const conditions: FilterCondition[] = [];
-  for (const part of parts) {
+  for (const part of s.split(splitter)) {
     const c = parseCondition(part.trim());
-    if (c) conditions.push(c);
+    if (!c) throw new Unrepresentable();
+    conditions.push(c);
   }
-  return conditions.length > 0 ? { conditions, logic } : null;
+  return { conditions, logic };
 }
 
 function parseCondition(s: string): FilterCondition | null {
+  const F = `(${IDENT})`;
   // IS NULL / IS NOT NULL
-  let m = s.match(/^(\[?[\w.]+\]?)\s+IS\s+NOT\s+NULL$/i);
+  let m = s.match(new RegExp(`^${F}\\s+IS\\s+NOT\\s+NULL$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "is_not_null" };
-  m = s.match(/^(\[?[\w.]+\]?)\s+IS\s+NULL$/i);
+  m = s.match(new RegExp(`^${F}\\s+IS\\s+NULL$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "is_null" };
 
   // LIKE patterns
-  m = s.match(/^(\[?[\w.]+\]?)\s+NOT\s+LIKE\s+'%(.+)%'$/i);
+  m = s.match(new RegExp(`^${F}\\s+NOT\\s+LIKE\\s+'%(.+)%'$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "not_contains", value: m[2]!.replace(/''/g, "'") };
-  m = s.match(/^(\[?[\w.]+\]?)\s+LIKE\s+'%(.+)%'$/i);
+  m = s.match(new RegExp(`^${F}\\s+LIKE\\s+'%(.+)%'$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "contains", value: m[2]!.replace(/''/g, "'") };
-  m = s.match(/^(\[?[\w.]+\]?)\s+LIKE\s+'(.+)%'$/i);
+  m = s.match(new RegExp(`^${F}\\s+LIKE\\s+'(.+)%'$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "starts_with", value: m[2]!.replace(/''/g, "'") };
-  m = s.match(/^(\[?[\w.]+\]?)\s+LIKE\s+'%(.+)'$/i);
+  m = s.match(new RegExp(`^${F}\\s+LIKE\\s+'%(.+)'$`, "i"));
   if (m) return { field: stripIdent(m[1]!), operator: "ends_with", value: m[2]!.replace(/''/g, "'") };
 
-  // Comparison operators: >=, <=, !=, >, <, =
-  m = s.match(/^(\[?[\w.]+\]?)\s*(>=|<=|!=|>|<|=)\s*(.+)$/);
+  // Comparison operators: >=, <=, !=, <>, >, <, =
+  m = s.match(new RegExp(`^${F}\\s*(>=|<=|!=|<>|>|<|=)\\s*(.+)$`));
   if (m) {
     const opMap: Record<string, FilterCondition["operator"]> = {
-      "=": "eq", "!=": "neq", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte",
+      "=": "eq", "!=": "neq", "<>": "neq", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte",
     };
+    const value = parseSqlLiteral(m[3]!.trim());
+    if (value === undefined) return null;
     return {
       field: stripIdent(m[1]!),
       operator: opMap[m[2]!] ?? "eq",
-      value: parseSqlLiteral(m[3]!.trim()),
+      value,
     };
   }
 
   return null;
 }
 
-function parseSqlLiteral(s: string): string | number | boolean | null {
-  if (s === "NULL") return null;
-  if (s === "TRUE") return true;
-  if (s === "FALSE") return false;
+/** Literal → value, or undefined when it isn't a literal (e.g. a column
+ *  reference, which the builder can't compare against). */
+function parseSqlLiteral(s: string): string | number | boolean | null | undefined {
+  if (/^NULL$/i.test(s)) return null;
+  if (/^TRUE$/i.test(s)) return true;
+  if (/^FALSE$/i.test(s)) return false;
   // Quoted string
-  if (s.startsWith("'") && s.endsWith("'")) {
+  if (/^'(?:[^']|'')*'$/.test(s)) {
     return s.slice(1, -1).replace(/''/g, "'");
   }
   // Number
   const n = Number(s);
-  if (!isNaN(n) && s !== "") return n;
-  return s;
+  if (s !== "" && !isNaN(n)) return n;
+  return undefined;
 }

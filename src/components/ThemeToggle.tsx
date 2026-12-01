@@ -31,9 +31,11 @@ export function ThemeToggle() {
             role="radio"
             aria-checked={mode === m.id}
             title={m.label}
+            aria-label={`${m.label} theme`}
             onClick={() => setMode(m.id)}
             className={cn(
               "flex items-center justify-center w-8 h-7 rounded-md transition-colors cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
               mode === m.id
                 ? "bg-surface-600/80 text-surface-100"
                 : "text-surface-400 hover:text-surface-200",

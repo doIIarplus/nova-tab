@@ -6,6 +6,8 @@ import {
 import { cn } from "@/lib/cn.js";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import type { NormalizedRecord } from "@/core/types/common.js";
+import { EmptyState } from "./EmptyState.js";
+import { formatCurrency, toFiniteNumber } from "./display-format.js";
 
 // ─── Account classification ────────────────────────────────
 
@@ -27,6 +29,7 @@ interface AccountInfo {
   lastUpdated: string | null;
 }
 
+// Semantic tokens: cash/assets read as positive, debt as danger/warning.
 const CATEGORY_META: Record<AccountCategory, {
   label: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
@@ -34,11 +37,11 @@ const CATEGORY_META: Record<AccountCategory, {
   textColor: string;
   bgColor: string;
 }> = {
-  depository: { label: "Cash", icon: Landmark, color: "text-emerald-400", textColor: "text-emerald-400", bgColor: "bg-emerald-500/10" },
-  credit:     { label: "Credit", icon: CreditCard, color: "text-rose-400", textColor: "text-rose-400", bgColor: "bg-rose-500/10" },
-  investment: { label: "Investments", icon: BarChart3, color: "text-blue-400", textColor: "text-blue-400", bgColor: "bg-blue-500/10" },
-  asset:      { label: "Assets", icon: Package, color: "text-violet-400", textColor: "text-violet-400", bgColor: "bg-violet-500/10" },
-  loan:       { label: "Loans", icon: Wallet, color: "text-amber-400", textColor: "text-amber-400", bgColor: "bg-amber-500/10" },
+  depository: { label: "Cash", icon: Landmark, color: "text-success-default", textColor: "text-success-default", bgColor: "bg-success-muted" },
+  credit:     { label: "Credit", icon: CreditCard, color: "text-danger-default", textColor: "text-danger-default", bgColor: "bg-danger-muted" },
+  investment: { label: "Investments", icon: BarChart3, color: "text-info-default", textColor: "text-info-default", bgColor: "bg-info-muted" },
+  asset:      { label: "Assets", icon: Package, color: "text-accent-400", textColor: "text-accent-400", bgColor: "bg-accent-500/15" },
+  loan:       { label: "Loans", icon: Wallet, color: "text-warning-default", textColor: "text-warning-default", bgColor: "bg-warning-muted" },
   other:      { label: "Other", icon: HelpCircle, color: "text-surface-400", textColor: "text-surface-400", bgColor: "bg-surface-500/10" },
 };
 
@@ -64,11 +67,11 @@ function classifyAccount(row: NormalizedRecord): AccountCategory {
 }
 
 function parseAccount(row: NormalizedRecord, overrides: Record<string, AccountCategory>): AccountInfo {
-  const balance = Number(row.balanceCurrent ?? row.balance) || 0;
-  const available = row.balanceAvailable != null ? Number(row.balanceAvailable)
-    : row.availableBalance != null ? Number(row.availableBalance)
-    : null;
-  const limit = row.balanceLimit != null ? Number(row.balanceLimit) : null;
+  const balance = toFiniteNumber(row.balanceCurrent ?? row.balance) ?? 0;
+  const available = toFiniteNumber(row.balanceAvailable) ?? toFiniteNumber(row.availableBalance);
+  // A 0 / missing limit would divide utilization by zero.
+  const rawLimit = toFiniteNumber(row.balanceLimit);
+  const limit = rawLimit != null && rawLimit > 0 ? rawLimit : null;
   const id = String(row.accountId || row.id || "");
 
   return {
@@ -87,25 +90,26 @@ function parseAccount(row: NormalizedRecord, overrides: Record<string, AccountCa
 }
 
 // ─── Formatting helpers ────────────────────────────────────
+// Locale-aware Intl (§11). An unknown currency code used to throw a
+// RangeError from toLocaleString and crash the whole widget.
 
 function fmt(value: number, currency = "USD"): string {
-  return value.toLocaleString("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return formatCurrency(value, currency);
 }
 
-function fmtCompact(value: number): string {
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
-  return fmt(value);
+function fmtCompact(value: number, currency = "USD"): string {
+  return formatCurrency(value, currency, { compact: true });
 }
 
 function pct(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
+}
+
+/** Utilization tone: <=30% healthy, <=70% caution, above that danger. */
+function utilizationTone(u: number): { text: string; bar: string } {
+  if (u > 0.7) return { text: "text-danger-default", bar: "bg-danger-default" };
+  if (u > 0.3) return { text: "text-warning-default", bar: "bg-warning-default" };
+  return { text: "text-success-default", bar: "bg-success-default" };
 }
 
 // ─── Main widget ───────────────────────────────────────────
@@ -196,24 +200,34 @@ export function AccountsWidget({ data, options, dimensions, onUpdateOption }: Wi
   }, [accounts]);
 
   if (accounts.length === 0) {
-    return (
-      <div className="h-full flex items-center justify-center text-surface-500 text-sm">
-        {data?.rows?.length ? "No accounts selected" : "Connect a financial data source"}
-      </div>
+    return data?.rows?.length ? (
+      <EmptyState
+        icon={Wallet}
+        title="No accounts selected"
+        hint="Pick which accounts to show in widget settings"
+      />
+    ) : (
+      <EmptyState
+        icon={Landmark}
+        title="No accounts yet"
+        hint="Link a Plaid or SimpleFIN data source in widget settings"
+      />
     );
   }
+
+  const utilTone = totals.creditUtilization != null ? utilizationTone(totals.creditUtilization) : null;
 
   return (
     <div className="h-full flex flex-col gap-3 overflow-auto" data-no-drag>
       {/* Net worth summary */}
       {showNetWorth && (
         <div className="grid grid-cols-3 gap-2 pb-3 border-b border-surface-800/40">
-          <SummaryCell label="Assets" value={totals.assets} color="text-emerald-400" compact={compactMode} />
-          <SummaryCell label="Liabilities" value={totals.liabilities} color="text-rose-400" compact={compactMode} />
+          <SummaryCell label="Assets" value={totals.assets} color="text-success-default" compact={compactMode} />
+          <SummaryCell label="Liabilities" value={totals.liabilities} color="text-danger-default" compact={compactMode} />
           <SummaryCell
-            label="Net Worth"
+            label="Net worth"
             value={totals.netWorth}
-            color={totals.netWorth >= 0 ? "text-surface-100" : "text-red-400"}
+            color={totals.netWorth >= 0 ? "text-surface-50" : "text-danger-default"}
             bold
             compact={compactMode}
           />
@@ -221,32 +235,30 @@ export function AccountsWidget({ data, options, dimensions, onUpdateOption }: Wi
       )}
 
       {/* Credit utilization bar */}
-      {showUtilization && totals.creditUtilization != null && (
+      {showUtilization && totals.creditUtilization != null && utilTone && (
         <div className="pb-3 border-b border-surface-800/40">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs text-surface-500">Credit Utilization</span>
-            <span className={cn(
-              "text-xs font-medium tabular-nums",
-              totals.creditUtilization > 0.3 ? "text-amber-400" : "text-emerald-400",
-              totals.creditUtilization > 0.7 && "text-red-400",
-            )}>
+            <span className="text-xs font-medium text-surface-300">Credit utilization</span>
+            <span className={cn("text-xs font-medium tabular-nums", utilTone.text)}>
               {pct(totals.creditUtilization)}
             </span>
           </div>
-          <div className="h-2 bg-surface-800 rounded-full overflow-hidden">
+          <div
+            className="h-2 bg-surface-800 rounded-full overflow-hidden"
+            role="meter"
+            aria-label="Credit utilization"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(totals.creditUtilization * 100)}
+          >
             <div
-              className={cn(
-                "h-full rounded-full transition-all duration-500",
-                totals.creditUtilization <= 0.3 && "bg-emerald-500",
-                totals.creditUtilization > 0.3 && totals.creditUtilization <= 0.7 && "bg-amber-500",
-                totals.creditUtilization > 0.7 && "bg-red-500",
-              )}
+              className={cn("h-full rounded-full transition-[width] duration-200 ease-out", utilTone.bar)}
               style={{ width: `${Math.min(totals.creditUtilization * 100, 100)}%` }}
             />
           </div>
-          <div className="flex justify-between mt-1">
-            <span className="text-xs text-surface-600 tabular-nums">{fmt(totals.creditUsed)} used</span>
-            <span className="text-xs text-surface-600 tabular-nums">{fmt(totals.creditLimit)} limit</span>
+          <div className="flex justify-between gap-2 mt-1">
+            <span className="text-xs text-surface-400 tabular-nums truncate">{fmt(totals.creditUsed)} used</span>
+            <span className="text-xs text-surface-400 tabular-nums truncate">{fmt(totals.creditLimit)} limit</span>
           </div>
         </div>
       )}
@@ -271,8 +283,8 @@ export function AccountsWidget({ data, options, dimensions, onUpdateOption }: Wi
         </div>
       ) : (
         <div className="flex flex-col gap-1 px-1">
-          {accounts.map((acc) => (
-            <AccountRow key={acc.id} account={acc} compact={compactMode} />
+          {accounts.map((acc, i) => (
+            <AccountRow key={`${acc.id}-${i}`} account={acc} compact={compactMode} />
           ))}
         </div>
       )}
@@ -288,13 +300,16 @@ function SummaryCell({
   label: string; value: number; color: string; bold?: boolean; compact: boolean;
 }) {
   return (
-    <div className="text-center">
-      <p className="text-xs text-surface-500 uppercase tracking-wider mb-0.5">{label}</p>
-      <p className={cn(
-        "tabular-nums", color,
-        bold ? "font-semibold" : "font-medium",
-        compact ? "text-sm" : "text-lg",
-      )}>
+    <div className="text-center min-w-0">
+      <p className="text-xs font-medium text-surface-300 mb-0.5 truncate">{label}</p>
+      <p
+        className={cn(
+          "tabular-nums truncate", color,
+          bold ? "font-semibold" : "font-medium",
+          compact ? "text-sm" : "text-lg",
+        )}
+        title={fmt(value)}
+      >
         {compact ? fmtCompact(value) : fmt(value)}
       </p>
     </div>
@@ -333,18 +348,21 @@ function CategorySection({
       )}
     >
       <button
+        type="button"
         onClick={() => accounts.length > 0 && setExpanded(!expanded)}
+        aria-expanded={accounts.length > 0 ? expanded : undefined}
         className={cn(
-          "flex items-center gap-2 w-full px-2 py-1.5 rounded-lg transition-colors",
+          "flex items-center gap-2 w-full px-2 py-1.5 rounded-lg transition-colors duration-150",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
           accounts.length > 0 ? "hover:bg-surface-800/40 cursor-pointer" : "cursor-default",
         )}
       >
-        <div className={cn("w-5 h-5 rounded flex items-center justify-center", meta.bgColor)}>
+        <div className={cn("w-5 h-5 rounded-md flex items-center justify-center shrink-0", meta.bgColor)}>
           <Icon size={12} className={meta.color} />
         </div>
         <span className={cn(
           "text-xs font-medium flex-1 text-left",
-          accounts.length > 0 ? "text-surface-300" : "text-surface-600",
+          accounts.length > 0 ? "text-surface-300" : "text-surface-500",
         )}>
           {meta.label}
         </span>
@@ -354,20 +372,20 @@ function CategorySection({
               {compact ? fmtCompact(total) : fmt(total)}
             </span>
             {expanded
-              ? <ChevronDown size={12} className="text-surface-600" />
-              : <ChevronRight size={12} className="text-surface-600" />
+              ? <ChevronDown size={12} className="text-surface-500" aria-hidden />
+              : <ChevronRight size={12} className="text-surface-500" aria-hidden />
             }
           </>
         ) : (
-          <span className="text-xs text-surface-600 italic">Drop here</span>
+          <span className="text-xs text-surface-500 italic">Drop here</span>
         )}
       </button>
 
       {expanded && accounts.length > 0 && (
         <div className="flex flex-col gap-0.5 ml-2 pl-5 border-l border-surface-800/30">
-          {accounts.map((acc) => (
+          {accounts.map((acc, i) => (
             <AccountRow
-              key={acc.id}
+              key={`${acc.id}-${i}`}
               account={acc}
               compact={compact}
               draggable
@@ -396,6 +414,7 @@ function AccountRow({
   const utilization = account.category === "credit" && account.limit
     ? Math.abs(account.balance) / account.limit
     : null;
+  const rowTone = utilization != null ? utilizationTone(utilization) : null;
 
   return (
     <div
@@ -414,7 +433,11 @@ function AccountRow({
     >
       {/* Drag handle */}
       {isDraggable && (
-        <div className="text-surface-700 group-hover/row:text-surface-500 transition-colors shrink-0">
+        <div
+          className="text-surface-600 group-hover/row:text-surface-400 transition-colors duration-150 shrink-0"
+          title="Drag to another category"
+          aria-hidden
+        >
           <GripVertical size={12} />
         </div>
       )}
@@ -422,9 +445,9 @@ function AccountRow({
       {/* Account info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <p className="text-sm text-surface-200 font-medium truncate">{account.name}</p>
+          <p className="text-sm text-surface-200 font-medium truncate" title={account.name}>{account.name}</p>
           {account.mask && (
-            <span className="text-xs text-surface-600 font-mono shrink-0">••{account.mask}</span>
+            <span className="text-xs text-surface-400 tabular-nums shrink-0" aria-label={`ending in ${account.mask}`}>••{account.mask}</span>
           )}
         </div>
         <div className="flex items-center gap-1.5 mt-0.5">
@@ -433,8 +456,8 @@ function AccountRow({
           )}
           {account.subtype && (
             <>
-              <span className="text-xs text-surface-700">|</span>
-              <span className="text-xs text-surface-600 capitalize truncate">{account.subtype}</span>
+              {account.institution && <span className="text-xs text-surface-600" aria-hidden>·</span>}
+              <span className="text-xs text-surface-500 capitalize truncate">{account.subtype}</span>
             </>
           )}
         </div>
@@ -444,34 +467,29 @@ function AccountRow({
       <div className="text-right shrink-0">
         <p className={cn(
           "text-sm font-semibold tabular-nums",
-          isNegative ? "text-red-400" : "text-surface-100",
+          isNegative ? "text-danger-default" : "text-surface-100",
         )}>
-          {compact ? fmtCompact(account.balance) : fmt(account.balance, account.currency)}
+          {compact ? fmtCompact(account.balance, account.currency) : fmt(account.balance, account.currency)}
         </p>
 
         {account.category === "depository" && account.available != null && account.available !== account.balance && (
-          <p className="text-xs text-surface-500 tabular-nums">{fmt(account.available)} avail</p>
+          <p className="text-xs text-surface-400 tabular-nums">{fmt(account.available, account.currency)} avail</p>
         )}
 
         {utilization != null && (
           <div className="flex items-center gap-1.5 justify-end mt-0.5">
             <div className="w-12 h-1 bg-surface-800 rounded-full overflow-hidden">
               <div
-                className={cn(
-                  "h-full rounded-full",
-                  utilization <= 0.3 && "bg-emerald-500",
-                  utilization > 0.3 && utilization <= 0.7 && "bg-amber-500",
-                  utilization > 0.7 && "bg-red-500",
-                )}
+                className={cn("h-full rounded-full", rowTone?.bar)}
                 style={{ width: `${Math.min(utilization * 100, 100)}%` }}
               />
             </div>
-            <span className="text-xs text-surface-600 tabular-nums">{pct(utilization)}</span>
+            <span className={cn("text-xs tabular-nums", rowTone?.text)}>{pct(utilization)}</span>
           </div>
         )}
 
         {account.category === "loan" && account.limit != null && (
-          <p className="text-xs text-surface-500 tabular-nums">of {fmt(account.limit)}</p>
+          <p className="text-xs text-surface-400 tabular-nums">of {fmt(account.limit, account.currency)}</p>
         )}
       </div>
     </div>

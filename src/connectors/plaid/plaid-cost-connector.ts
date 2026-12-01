@@ -67,7 +67,7 @@ export class PlaidCostConnector extends BaseConnector {
     if (groupBy === "none") {
       // Individual entries with running cumulative cost
       let cumulative = 0;
-      records = log
+      records = [...log]
         .sort((a, b) => a.timestamp - b.timestamp)
         .map((entry) => {
           cumulative += entry.cost;
@@ -89,13 +89,13 @@ export class PlaidCostConnector extends BaseConnector {
       for (const entry of log) {
         const d = new Date(entry.timestamp);
         let key: string;
+        // Local calendar days (toISOString used UTC, splitting evening
+        // calls into "tomorrow" and disagreeing with the local month keys).
         if (groupBy === "day") {
-          key = d.toISOString().split("T")[0]!;
+          key = localDay(d);
         } else if (groupBy === "week") {
-          const dayOfWeek = d.getDay();
-          const weekStart = new Date(d);
-          weekStart.setDate(weekStart.getDate() - dayOfWeek);
-          key = `Week of ${weekStart.toISOString().split("T")[0]}`;
+          const weekStart = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+          key = `Week of ${localDay(weekStart)}`;
         } else {
           key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
         }
@@ -114,11 +114,13 @@ export class PlaidCostConnector extends BaseConnector {
           cumulative += bucket.cost;
           return {
             id: period,
-            timestamp: period.startsWith("Week of")
-              ? new Date(period.replace("Week of ", "")).toISOString()
-              : period.length === 7
-                ? new Date(period + "-01").toISOString()
-                : new Date(period).toISOString(),
+            timestamp: localDayStart(
+              period.startsWith("Week of")
+                ? period.replace("Week of ", "")
+                : period.length === 7
+                  ? `${period}-01`
+                  : period,
+            ),
             product: [...bucket.products].join(", "),
             description: `${bucket.count} API call${bucket.count !== 1 ? "s" : ""} in ${period}`,
             cost: Math.round(bucket.cost * 100) / 100,
@@ -162,3 +164,13 @@ export class PlaidCostConnector extends BaseConnector {
 }
 
 export const plaidCostConnector = new PlaidCostConnector();
+
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** ISO timestamp of local midnight for a `YYYY-MM-DD` key. */
+function localDayStart(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toISOString();
+}

@@ -1,9 +1,9 @@
 import { useMemo, useState, useEffect } from "react";
-import { ChevronLeft, ChevronRight, Dumbbell, Trophy } from "lucide-react";
+import { Dumbbell, Trophy, TrendingUp, TrendingDown } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
 import { cn } from "@/lib/cn.js";
-import { formatDurationShort } from "./health-helpers.js";
-import { setTypeTone, formatDate } from "./hevy-shared.js";
+import { DateNavHeader, StatTile } from "./health-helpers.js";
+import { setTypeTone, formatDate, formatRelative } from "./hevy-shared.js";
 import { EmptyState } from "./EmptyState.js";
 
 /**
@@ -126,10 +126,12 @@ export function HevySetLog({ data }: WidgetRenderProps) {
         }
         ex.topSet = top;
 
-        // PR detection — compare top set e1rm vs prior best (strictly greater)
+        // PR detection — compare top set e1rm vs prior best (strictly
+        // greater). The first time a lift appears is a baseline, not a PR —
+        // otherwise every exercise in your first logged workout got a trophy.
         const prev = exerciseBestE1rm.get(ex.title);
         if (top?.e1rm != null && (prev == null || top.e1rm > prev)) {
-          top.isPR = true;
+          if (prev != null) top.isPR = true;
           exerciseBestE1rm.set(ex.title, top.e1rm);
         }
 
@@ -175,46 +177,31 @@ export function HevySetLog({ data }: WidgetRenderProps) {
 
   return (
     <div className="h-full flex flex-col gap-3 overflow-hidden">
-      {/* Header with navigation */}
-      <div className="flex items-center justify-between flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => canPrev && setSelectedId(workouts[safeIdx - 1]!.id)}
-          disabled={!canPrev}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <div className="flex flex-col items-center min-w-0 px-1">
-          <div className="flex items-center gap-2 text-base text-surface-100 font-semibold truncate">
-            <Dumbbell size={16} className="text-accent-400 flex-shrink-0" />
-            <span className="truncate">{current.title}</span>
-          </div>
-          <div className="text-xs text-surface-400 tabular-nums mt-0.5">
-            {formatDate(current.date)}
-            {current.durationSec > 0 && ` · ${formatDurationShort(current.durationSec)}`}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => canNext && setSelectedId(workouts[safeIdx + 1]!.id)}
-          disabled={!canNext}
-          className="p-1.5 rounded-md text-surface-400 hover:text-surface-100 hover:bg-surface-800/60 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
+      {/* Header with navigation — same component as every other
+          day/workout-stepping health widget. (No duration: set rows don't
+          carry the session length; the old figure summed timed sets.) */}
+      <DateNavHeader
+        icon={<Dumbbell size={16} className="text-accent-400" />}
+        label={current.title}
+        sub={`${formatDate(current.date)} · ${formatRelative(current.date)}`}
+        prevLabel="Previous workout"
+        nextLabel="Next workout"
+        canPrev={canPrev}
+        canNext={canNext}
+        onPrev={() => setSelectedId(workouts[safeIdx - 1]!.id)}
+        onNext={() => setSelectedId(workouts[safeIdx + 1]!.id)}
+      />
 
       {/* Summary: volume, sets, reps, exercises (4-up). */}
       <div className="grid grid-cols-4 gap-2 flex-shrink-0">
-        <SummaryCell
+        <StatTile
           value={Math.round(current.totalVolume).toLocaleString()}
           unit={current.weightUnit}
           label="Volume"
         />
-        <SummaryCell value={current.totalSets} label="Sets" />
-        <SummaryCell value={current.totalReps} label="Reps" />
-        <SummaryCell value={current.exercises.length} label="Exercises" />
+        <StatTile value={current.totalSets} label="Sets" />
+        <StatTile value={current.totalReps.toLocaleString()} label="Reps" />
+        <StatTile value={current.exercises.length} label="Exercises" />
       </div>
 
       {/* Exercise list */}
@@ -234,6 +221,8 @@ export function HevySetLog({ data }: WidgetRenderProps) {
             ex.topSet?.e1rm != null && ex.prevTopE1rm != null
               ? ex.topSet.e1rm - ex.prevTopE1rm
               : null;
+          // Keep the RPE column if ANY set has one, so rows stay aligned.
+          const showRpe = ex.sets.some((s) => s.rpe != null);
           return (
             <div key={ex.title}>
               <div className="flex items-center justify-between mb-1 gap-2">
@@ -242,71 +231,52 @@ export function HevySetLog({ data }: WidgetRenderProps) {
                     <Trophy
                       size={14}
                       className="text-amber-400 fill-amber-400 flex-shrink-0"
+                      aria-label="New 1RM PR"
                     />
                   )}
                   <span className="truncate">{ex.title}</span>
                 </div>
-                {(volDelta != null || e1rmDelta != null) && (
-                  <div className="flex items-center gap-2 text-xs tabular-nums flex-shrink-0">
-                    {volPct != null && (
-                      <span
-                        className={cn(
-                          "font-medium",
-                          volDelta! > 0
-                            ? "text-emerald-400"
-                            : volDelta! < 0
-                              ? "text-orange-400"
-                              : "text-surface-400",
-                        )}
-                      >
-                        Vol {volDelta! >= 0 ? "+" : "−"}
-                        {Math.abs(Math.round(volPct))}%
-                      </span>
+                {(volPct != null || e1rmDelta != null) && (
+                  <div
+                    className="flex items-center gap-2 text-xs tabular-nums flex-shrink-0"
+                    title="Change vs the previous session of this exercise"
+                  >
+                    {volPct != null && Math.round(volPct) !== 0 && (
+                      <DeltaText label="Vol" value={volPct} suffix="%" />
                     )}
                     {e1rmDelta != null && Math.abs(e1rmDelta) >= 1 && (
-                      <span
-                        className={cn(
-                          "font-medium",
-                          e1rmDelta > 0 ? "text-emerald-400" : "text-orange-400",
-                        )}
-                      >
-                        1RM {e1rmDelta > 0 ? "+" : "−"}
-                        {Math.round(Math.abs(e1rmDelta))}
-                      </span>
+                      <DeltaText label="1RM" value={e1rmDelta} />
                     )}
                   </div>
                 )}
               </div>
               <div className="flex flex-col gap-0.5">
-                {ex.sets.map((s) => {
+                {ex.sets.map((s, i) => {
                   const tone = setTypeTone(s.setType);
+                  const typeLabel = SET_TYPE_LABELS[s.setType] ?? s.setType;
                   return (
                     <div
-                      key={s.setIndex}
+                      key={`${s.setIndex}-${i}`}
                       className={cn(
-                        "flex items-center justify-between text-sm tabular-nums px-2 py-1 rounded",
-                        s.isPR ? "bg-amber-900/20 ring-1 ring-amber-500/30" : tone.row,
+                        "flex items-center justify-between gap-2 text-sm tabular-nums px-2 py-1 rounded-md",
+                        s.isPR ? "bg-warning-muted ring-1 ring-warning-subtle" : tone.row,
                       )}
                     >
-                      <span className={cn("w-6 text-right font-medium", s.isPR ? "text-amber-300" : tone.label)}>
+                      <span className={cn("w-6 text-right font-medium", s.isPR ? "text-warning-strong" : tone.label)}>
                         {s.setIndex + 1}
                       </span>
-                      <span className={cn("flex-1 text-center text-xs", s.isPR ? "text-amber-300" : tone.label)}>
-                        {s.isPR
-                          ? "PR"
-                          : s.setType !== "normal" && s.setType !== "failure"
-                            ? s.setType
-                            : ""}
+                      <span className={cn("flex-1 text-center text-xs font-medium", s.isPR ? "text-warning-strong" : tone.label)}>
+                        {s.isPR ? "PR" : s.setType !== "normal" ? typeLabel : ""}
                       </span>
-                      <span className={cn("flex-1 text-right font-medium", s.isPR ? "text-amber-100" : "text-surface-100")}>
+                      <span className="flex-1 text-right font-medium text-surface-100 whitespace-nowrap">
                         {s.weight != null ? `${s.weight} ${current.weightUnit}` : "—"}
                       </span>
-                      <span className={cn("flex-1 text-right font-medium", s.isPR ? "text-amber-100" : "text-surface-100")}>
+                      <span className="w-12 text-right font-medium text-surface-100 whitespace-nowrap">
                         × {s.reps ?? "—"}
                       </span>
-                      {s.rpe != null && (
+                      {showRpe && (
                         <span className="w-10 text-right text-surface-400">
-                          @{s.rpe}
+                          {s.rpe != null ? `@${s.rpe}` : ""}
                         </span>
                       )}
                     </div>
@@ -321,24 +291,29 @@ export function HevySetLog({ data }: WidgetRenderProps) {
   );
 }
 
-/** Compact summary cell used in the 4-up top row. */
-function SummaryCell({
-  value,
-  unit,
-  label,
-}: {
-  value: string | number;
-  unit?: string;
-  label: string;
-}) {
+const SET_TYPE_LABELS: Record<string, string> = {
+  warmup: "Warm-up",
+  dropset: "Drop",
+  failure: "Failure",
+};
+
+/** "Vol ↑ +12%" — arrow + sign, never color alone (STYLE_GUIDE §2.6). */
+function DeltaText({ label, value, suffix = "" }: { label: string; value: number; suffix?: string }) {
+  const up = value > 0;
+  const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <div className="flex flex-col items-center rounded-md bg-surface-800/40 py-1.5 px-1">
-      <span className="text-lg tabular-nums font-light text-surface-100 leading-none">
-        {value}
-        {unit && <span className="text-xs text-surface-500 ml-1">{unit}</span>}
-      </span>
-      <span className="text-xs text-surface-300 mt-1 font-medium">{label}</span>
-    </div>
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 font-medium",
+        up ? "text-success-default" : "text-danger-default",
+      )}
+    >
+      {label}
+      <Icon size={12} aria-hidden className="ml-0.5" />
+      {up ? "+" : "−"}
+      {Math.round(Math.abs(value))}
+      {suffix}
+    </span>
   );
 }
 

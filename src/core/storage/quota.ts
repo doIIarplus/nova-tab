@@ -20,25 +20,44 @@ export interface StorageUsage {
 const SOFT_LIMIT_BYTES = 512 * 1024 * 1024;
 
 export async function getStorageUsage(): Promise<StorageUsage> {
-  const bytesUsed = await chrome.storage.local.getBytesInUse(null);
-  const all = await chrome.storage.local.get(null);
-  const keys = Object.keys(all);
+  const area = chrome.storage.local;
+  const bytesUsed = await area.getBytesInUse(null);
 
-  // Estimate per-prefix usage
-  const prefixMap = new Map<string, { bytes: number; count: number }>();
-  for (const key of keys) {
-    const prefix = key.includes(":") ? key.split(":")[0]! + ":" : "(other)";
-    const entry = prefixMap.get(prefix) ?? { bytes: 0, count: 0 };
-    // Estimate size as JSON string length (rough but cheap)
-    const size = JSON.stringify(all[key]).length * 2; // ~2 bytes per char in V8
-    entry.bytes += size;
-    entry.count += 1;
-    prefixMap.set(prefix, entry);
+  // Prefer listing keys and asking Chrome for exact per-prefix byte counts.
+  // The old approach loaded *every* value (cached datasets, Apple Health
+  // caches — easily tens of MB) and JSON-stringified it just to estimate.
+  const getKeys = (area as unknown as { getKeys?: () => Promise<string[]> }).getKeys;
+  let keys: string[];
+  let all: Record<string, unknown> | null = null;
+  if (typeof getKeys === "function") {
+    keys = await getKeys.call(area);
+  } else {
+    const everything = await chrome.storage.local.get(null);
+    all = everything as Record<string, unknown>;
+    keys = Object.keys(all);
   }
 
-  const breakdown = Array.from(prefixMap.entries())
-    .map(([prefix, { bytes, count }]) => ({ prefix, bytes, count }))
-    .sort((a, b) => b.bytes - a.bytes);
+  const prefixKeys = new Map<string, string[]>();
+  for (const key of keys) {
+    const prefix = key.includes(":") ? key.split(":")[0]! + ":" : "(other)";
+    const list = prefixKeys.get(prefix) ?? [];
+    list.push(key);
+    prefixKeys.set(prefix, list);
+  }
+
+  const breakdown = await Promise.all(
+    Array.from(prefixKeys.entries()).map(async ([prefix, list]) => {
+      let bytes: number;
+      try {
+        bytes = await area.getBytesInUse(list);
+      } catch {
+        // Rough fallback: JSON length (UTF-16 ≈ 2 bytes/char)
+        bytes = all ? list.reduce((n, k) => n + JSON.stringify(all![k] ?? null).length * 2, 0) : 0;
+      }
+      return { prefix, bytes, count: list.length };
+    }),
+  );
+  breakdown.sort((a, b) => b.bytes - a.bytes);
 
   return {
     bytesUsed,

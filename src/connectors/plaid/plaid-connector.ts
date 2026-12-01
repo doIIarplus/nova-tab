@@ -1,4 +1,4 @@
-import { BaseConnector } from "@/connectors/base-connector.js";
+import { BaseConnector, intOption } from "@/connectors/base-connector.js";
 import type {
   ConnectorManifest,
   FetchResult,
@@ -53,15 +53,37 @@ export class PlaidConnector extends BaseConnector {
     options: Record<string, unknown>,
     credential: StoredCredential,
   ): Promise<FetchResult> {
-    const dataType = (options.dataType as string) ?? "balances";
-    const proxyUrl = options.proxyUrl as string;
-    const transactionDays = (options.transactionDays as number) ?? 30;
+    const dataType = options.dataType === "transactions" ? "transactions" : "balances";
+    const proxyUrlRaw = typeof options.proxyUrl === "string" ? options.proxyUrl.trim() : "";
+    const transactionDays = intOption(options.transactionDays, 30, 1, 730);
 
-    if (!proxyUrl) {
+    const configError = (message: string): FetchResult => ({
+      success: false,
+      data: this.emptyDataset(),
+      error: { code: "CONFIG_INVALID", message },
+      metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
+    });
+
+    if (!proxyUrlRaw) {
+      return configError("Add your Plaid proxy server URL in Connectors.");
+    }
+    // The Plaid access token is posted to this URL — never over plain HTTP
+    // to anything but this machine.
+    let proxyUrl: string;
+    try {
+      const u = new URL(proxyUrlRaw);
+      if (u.protocol !== "https:" && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) {
+        return configError("The Plaid proxy URL must use https:// (plain http is only allowed for localhost).");
+      }
+      proxyUrl = u.href.replace(/\/+$/, "");
+    } catch {
+      return configError("The Plaid proxy URL isn't a valid web address — check it in Connectors.");
+    }
+    if (!credential.apiKey) {
       return {
         success: false,
         data: this.emptyDataset(),
-        error: { code: "CONFIG_INVALID", message: "Proxy URL is required for Plaid" },
+        error: { code: "AUTH_EXPIRED", message: "Plaid access token is required" },
         metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
       };
     }
@@ -76,10 +98,11 @@ export class PlaidConnector extends BaseConnector {
       };
 
       if (dataType === "transactions") {
-        const endDate = new Date().toISOString().split("T")[0];
-        const startDate = new Date(
-          Date.now() - transactionDays * 86400000,
-        ).toISOString().split("T")[0];
+        const fmt = (d: Date) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const now = new Date();
+        const endDate = fmt(now);
+        const startDate = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() - transactionDays));
         body.startDate = startDate;
         body.endDate = endDate;
       }
@@ -91,12 +114,18 @@ export class PlaidConnector extends BaseConnector {
       });
 
       if (!res.ok) {
+        // Plaid's ITEM_LOGIN_REQUIRED (bank password changed / MFA) usually
+        // comes back through the proxy as 400 with that error code.
+        const body = await res.text().catch(() => "");
+        const loginRequired = /ITEM_LOGIN_REQUIRED|INVALID_ACCESS_TOKEN/i.test(body);
         return {
           success: false,
           data: this.emptyDataset(),
           error: {
-            code: "API_ERROR",
-            message: `Proxy error: ${res.status} ${res.statusText}`,
+            code: loginRequired || res.status === 401 ? "AUTH_EXPIRED" : res.status === 429 ? "RATE_LIMITED" : "API_ERROR",
+            message: loginRequired
+              ? "Your bank needs you to sign in again — reconnect it through Plaid Link in Connectors."
+              : `Proxy error: HTTP ${res.status} ${res.statusText}`,
           },
           metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
         };
@@ -154,8 +183,10 @@ export class PlaidConnector extends BaseConnector {
           pending: tx.pending ?? false,
         }));
 
-        // Log transactions API call cost
-        logPlaidCall("transactions", credential.connectorInstanceId ?? "").catch(() => {});
+        // Transactions are billed per connected account per month, not per
+        // call — log once per account per month (logPlaidCall dedupes).
+        const accountCount = new Set((data.transactions ?? []).map((tx: any) => tx.account_id)).size;
+        logPlaidCall("transactions", credential.connectorInstanceId ?? "", Math.max(1, accountCount)).catch(() => {});
 
         return {
           success: true,

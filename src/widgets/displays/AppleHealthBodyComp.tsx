@@ -11,7 +11,8 @@ import {
 } from "recharts";
 import { Scale, TrendingUp } from "lucide-react";
 import type { WidgetRenderProps } from "@/core/types/widget.js";
-import { rollingMean, DeltaChip, formatDateLabel } from "./health-helpers.js";
+import { rollingMean, DeltaChip, formatDateLabel, localDayKey } from "./health-helpers.js";
+import { KG_TO_LBS, isoDay } from "./hevy-shared.js";
 import { useChartColors } from "./useChartColors.js";
 import { ChartTooltip } from "./ChartTooltip.js";
 import { EmptyState } from "./EmptyState.js";
@@ -49,9 +50,28 @@ type Metric = "weight" | "bodyFat" | "bmi";
 
 const METRIC_LABELS: Record<Metric, string> = {
   weight: "Weight",
-  bodyFat: "Body Fat",
+  bodyFat: "Body fat",
   bmi: "BMI",
 };
+
+/** Optional numeric option: "", null, 0 or junk → null (an empty settings
+ *  field used to become a goal line at 0). */
+function optionalNumber(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Convert a weight sample into the display unit. Health Auto Export reports
+ *  whatever unit the phone uses (`units: "kg" | "lb" | "lbs"`), which used to
+ *  be shown verbatim under the configured unit label. */
+function toDisplayWeight(val: number, rawUnits: unknown, display: string): number {
+  const from = String(rawUnits ?? "").toLowerCase();
+  const toKg = display.toLowerCase().startsWith("kg");
+  if (from.startsWith("kg") && !toKg) return val * KG_TO_LBS;
+  if ((from === "lb" || from === "lbs" || from.startsWith("pound")) && toKg) return val / KG_TO_LBS;
+  return val;
+}
 
 export function AppleHealthBodyComp({
   data,
@@ -63,9 +83,9 @@ export function AppleHealthBodyComp({
     (options.bodyFatMetric as string) || "body_fat_percentage";
   const bmiMetric = (options.bmiMetric as string) || "body_mass_index";
   const weightUnit = (options.weightUnit as string) || "lb";
-  const weightGoal = options.weightGoal != null ? Number(options.weightGoal) : null;
-  const bodyFatGoal = options.bodyFatGoal != null ? Number(options.bodyFatGoal) : null;
-  const bmiGoal = options.bmiGoal != null ? Number(options.bmiGoal) : null;
+  const weightGoal = optionalNumber(options.weightGoal);
+  const bodyFatGoal = optionalNumber(options.bodyFatGoal);
+  const bmiGoal = optionalNumber(options.bmiGoal);
   const chartDays = Number(options.chartDays ?? 90) || 90;
   const chart = useChartColors();
   const weightColor = (options.weightColor as string) || chart.palette[4]!;
@@ -80,32 +100,39 @@ export function AppleHealthBodyComp({
 
     for (const row of data.rows) {
       if (row.kind !== undefined && row.kind !== "metric") continue;
-      const rawDate = row.date;
-      if (typeof rawDate !== "string" || !rawDate) continue;
-      const day = rawDate.slice(0, 10);
+      const name = row.name;
+      if (name !== weightMetric && name !== bodyFatMetric && name !== bmiMetric) continue;
+      // Local calendar day (dates arrive as UTC ISO strings).
+      const day = localDayKey(row.date);
+      if (!day) continue;
       const rawVal = row.qty;
-      const val = typeof rawVal === "number" ? rawVal : Number(rawVal);
-      if (isNaN(val)) continue;
+      let val = typeof rawVal === "number" ? rawVal : Number(rawVal);
+      if (isNaN(val) || val <= 0) continue;
 
       let entry = byDay.get(day);
       if (!entry) {
         entry = { date: day, weight: null, bodyFat: null, bmi: null };
         byDay.set(day, entry);
       }
-      const name = row.name;
-      if (name === weightMetric) entry.weight = val;
-      else if (name === bodyFatMetric) entry.bodyFat = val;
-      else if (name === bmiMetric) entry.bmi = val;
+      if (name === weightMetric) {
+        entry.weight = toDisplayWeight(val, row.units, weightUnit);
+      } else if (name === bodyFatMetric) {
+        // Some exporters send a 0–1 fraction; body fat under 1% isn't real.
+        if (val < 1) val *= 100;
+        entry.bodyFat = val;
+      } else {
+        entry.bmi = val;
+      }
     }
 
     // Only keep days that have at least one body-comp measurement
     return [...byDay.values()]
       .filter((d) => d.weight != null || d.bodyFat != null || d.bmi != null)
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [data, weightMetric, bodyFatMetric, bmiMetric]);
+  }, [data, weightMetric, bodyFatMetric, bmiMetric, weightUnit]);
 
   // ── Active metric tab ────────────────────────────────────────
-  const [activeMetric, setActiveMetric] = useState<Metric>("weight");
+  const [selectedMetric, setActiveMetric] = useState<Metric>("weight");
 
   // ── Determine which metrics actually have data ───────────────
   const hasWeight = days.some((d) => d.weight != null);
@@ -118,13 +145,18 @@ export function AppleHealthBodyComp({
     if (hasBmi) m.push("bmi");
     return m;
   }, [hasWeight, hasBodyFat, hasBmi]);
+  // Without weight samples (body-fat-only scale, say) the default "weight"
+  // tab rendered "—" and an empty chart with no tab to switch away from.
+  const activeMetric: Metric = availableMetrics.includes(selectedMetric)
+    ? selectedMetric
+    : (availableMetrics[0] ?? "weight");
 
   // ── Chart data — last N days ─────────────────────────────────
   const chartData = useMemo(() => {
     if (days.length === 0) return [];
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - chartDays);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const cutoffStr = isoDay(cutoff);
     return days
       .filter((d) => d.date >= cutoffStr)
       .map((d) => ({
@@ -148,29 +180,35 @@ export function AppleHealthBodyComp({
   }
 
   // ── Latest values + deltas ───────────────────────────────────
-  const latest = days[days.length - 1]!;
-
-  const weightBaseline = rollingMean(
-    days.map((d) => ({ date: d.date, value: d.weight })),
-    latest.date,
-    7,
-  );
-  const bodyFatBaseline = rollingMean(
-    days.map((d) => ({ date: d.date, value: d.bodyFat })),
-    latest.date,
-    7,
-  );
-  const bmiBaseline = rollingMean(
-    days.map((d) => ({ date: d.date, value: d.bmi })),
-    latest.date,
-    7,
-  );
+  // Each metric uses its OWN latest reading: a BMI-only day after the last
+  // weigh-in used to blank the weight hero ("—") and its delta.
+  const latestOf = (m: Metric) => {
+    for (let i = days.length - 1; i >= 0; i--) {
+      const v = days[i]![m];
+      if (v != null) return { date: days[i]!.date, value: v };
+    }
+    return null;
+  };
+  /** Mean of the metric's previous 7 readings (not 7 calendar rows, which
+   *  may be mostly other metrics' days). */
+  const baselineOf = (m: Metric) => {
+    const series = days
+      .filter((d) => d[m] != null)
+      .map((d) => ({ date: d.date, value: d[m] }));
+    const last = series[series.length - 1];
+    return last ? rollingMean(series, last.date, 7) : null;
+  };
+  const latestWeight = latestOf("weight");
+  const latestBodyFat = latestOf("bodyFat");
+  const latestBmi = latestOf("bmi");
 
   // Weight ~7 days ago: most recent reading in the 5–10 day window before latest
-  const weightWeekAgo = findWeightNDaysAgo(days, latest.date, 7, 5, 10);
+  const weightWeekAgo = latestWeight
+    ? findWeightNDaysAgo(days, latestWeight.date, 7, 5, 10)
+    : null;
   const weightWeekChange =
-    latest.weight != null && weightWeekAgo != null
-      ? latest.weight - weightWeekAgo
+    latestWeight != null && weightWeekAgo != null
+      ? latestWeight.value - weightWeekAgo
       : null;
 
   // ── Config per active metric ─────────────────────────────────
@@ -179,6 +217,8 @@ export function AppleHealthBodyComp({
     {
       color: string;
       value: number | null;
+      /** Day of `value` (each metric's own latest reading). */
+      date: string;
       baseline: number | null;
       unit: string;
       decimals: number;
@@ -188,8 +228,9 @@ export function AppleHealthBodyComp({
   > = {
     weight: {
       color: weightColor,
-      value: latest.weight,
-      baseline: weightBaseline,
+      value: latestWeight?.value ?? null,
+      date: latestWeight?.date ?? "",
+      baseline: baselineOf("weight"),
       unit: weightUnit,
       decimals: 1,
       goal: weightGoal,
@@ -197,8 +238,9 @@ export function AppleHealthBodyComp({
     },
     bodyFat: {
       color: bodyFatColor,
-      value: latest.bodyFat,
-      baseline: bodyFatBaseline,
+      value: latestBodyFat?.value ?? null,
+      date: latestBodyFat?.date ?? "",
+      baseline: baselineOf("bodyFat"),
       unit: "%",
       decimals: 1,
       goal: bodyFatGoal,
@@ -206,8 +248,9 @@ export function AppleHealthBodyComp({
     },
     bmi: {
       color: bmiColor,
-      value: latest.bmi,
-      baseline: bmiBaseline,
+      value: latestBmi?.value ?? null,
+      date: latestBmi?.date ?? "",
+      baseline: baselineOf("bmi"),
       unit: "",
       decimals: 1,
       goal: bmiGoal,
@@ -241,16 +284,18 @@ export function AppleHealthBodyComp({
                 key={m}
                 type="button"
                 onClick={() => setActiveMetric(m)}
+                aria-pressed={activeMetric === m}
                 className={cn(
-                  "flex-1 px-2 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer",
+                  "flex-1 min-w-0 truncate px-2 py-1.5 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40",
                   activeMetric === m
-                    ? "bg-surface-700/80 text-surface-100"
+                    ? "bg-surface-700/80 text-surface-50"
                     : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40",
                 )}
               >
                 <span
                   className="inline-block w-2 h-2 rounded-full mr-1.5"
                   style={{ backgroundColor: cfg.color }}
+                  aria-hidden
                 />
                 {METRIC_LABELS[m]}
               </button>
@@ -260,12 +305,9 @@ export function AppleHealthBodyComp({
       )}
 
       {/* ── Hero stat ────────────────────────────────────────── */}
-      <div className="flex items-baseline gap-3 flex-shrink-0 px-1">
+      <div className="flex items-baseline flex-wrap gap-x-3 gap-y-1 flex-shrink-0 px-1">
         <div className="flex items-baseline gap-1.5">
-          <span
-            className="text-3xl font-light tabular-nums"
-            style={{ color: active.color }}
-          >
+          <span className="text-3xl font-light tracking-tight tabular-nums text-surface-50 leading-none">
             {active.value != null ? active.value.toFixed(active.decimals) : "—"}
           </span>
           {active.unit && (
@@ -282,20 +324,20 @@ export function AppleHealthBodyComp({
       </div>
 
       {/* ── Date label ───────────────────────────────────────── */}
-      <div className="text-xs text-surface-500 px-1 flex-shrink-0">
-        {formatDateLabel(latest.date)}
+      <div className="text-xs text-surface-500 px-1 flex-shrink-0 tabular-nums">
+        {active.date ? formatDateLabel(active.date) : "—"}
         {totalChange != null && (
           <span className="ml-2 text-surface-400">
-            {totalChange > 0 ? "+" : ""}
-            {totalChange.toFixed(active.decimals)}
+            {totalChange > 0 ? "+" : totalChange < 0 ? "−" : ""}
+            {Math.abs(totalChange).toFixed(active.decimals)}
             {active.unit ? ` ${active.unit}` : ""} overall
           </span>
         )}
       </div>
 
       {/* ── BMI flavor text ──────────────────────────────────── */}
-      {latest.bmi != null && (() => {
-        const flavor = bmiFlavor(latest.bmi, tone);
+      {latestBmi != null && (() => {
+        const flavor = bmiFlavor(latestBmi.value, tone);
         return (
           <div
             className={cn(
@@ -332,7 +374,7 @@ export function AppleHealthBodyComp({
               margin={{ top: 4, right: 8, bottom: 0, left: compact ? -10 : 4 }}
             >
               <CartesianGrid
-                strokeDasharray="3 3"
+                strokeDasharray={chart.gridDash}
                 stroke={chart.grid}
                 vertical={false}
               />
@@ -462,14 +504,14 @@ function weightTrendFlavor(
       text: neutral
         ? `Down ${amount} this week — a fast rate of loss.`
         : `Down ${amount} this week — melting off. Keep it up.`,
-      color: "text-emerald-400",
+      color: "text-success-default",
     };
   if (change <= -small)
     return {
       text: neutral
         ? `Down ${amount} this week.`
         : `Down ${amount} this week. Trending right.`,
-      color: "text-emerald-400",
+      color: "text-success-default",
     };
   if (change < small) return { text: "Holding steady this week.", color: "text-surface-300" };
   if (change < big)
@@ -477,13 +519,13 @@ function weightTrendFlavor(
       text: neutral
         ? `Up ${amount} this week.`
         : `Up ${amount} this week — watch the snacks.`,
-      color: "text-amber-600",
+      color: "text-warning-default",
     };
   return {
     text: neutral
       ? `Up ${amount} this week — a fast rate of gain.`
       : `Up ${amount} in a week, fatass. Stop eating like shit.`,
-    color: "text-orange-400",
+    color: "text-warning-strong",
   };
 }
 
@@ -496,47 +538,47 @@ function bmiFlavor(bmi: number, tone = "direct"): { text: string; color: string 
       text: neutral
         ? "BMI in the severely underweight range — consider seeing a doctor."
         : "Severely underweight — go see a doctor.",
-      color: "text-red-400",
+      color: "text-danger-default",
     };
   if (bmi < 18.5)
     return {
       text: neutral ? "BMI in the underweight range." : "Underweight. Eat a sandwich.",
-      color: "text-amber-600",
+      color: "text-warning-default",
     };
   if (bmi < 25)
     return {
       text: neutral ? "BMI in the healthy range." : "Dialed in. Keep it up.",
-      color: "text-emerald-400",
+      color: "text-success-default",
     };
   if (bmi < 27)
     return {
       text: neutral ? "BMI slightly above the healthy range." : "A touch soft. Hit the gym.",
-      color: "text-amber-600",
+      color: "text-warning-default",
     };
   if (bmi < 30)
     return {
       text: neutral ? "BMI in the overweight range." : "Overweight, fatass. Get to the gym.",
-      color: "text-orange-400",
+      color: "text-warning-strong",
     };
   if (bmi < 35)
     return {
       text: neutral
         ? "BMI in the obese range."
         : "Obese. Put the fork down and go lift something.",
-      color: "text-orange-500",
+      color: "text-danger-default",
     };
   if (bmi < 40)
     return {
       text: neutral
         ? "BMI in the severely obese range."
         : "Seriously obese, fatass. The gym is calling.",
-      color: "text-red-400",
+      color: "text-danger-default",
     };
   return {
     text: neutral
       ? "BMI in the very high range — worth discussing with a doctor."
       : "Morbidly obese. Please, for the love of god, go to the gym.",
-    color: "text-red-500",
+    color: "text-danger-strong",
   };
 }
 

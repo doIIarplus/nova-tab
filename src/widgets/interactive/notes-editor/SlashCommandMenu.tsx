@@ -2,6 +2,7 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   forwardRef,
   useImperativeHandle,
 } from "react";
@@ -18,7 +19,9 @@ import {
   Table2,
   ImagePlus,
   CalendarDays,
+  CalendarClock,
 } from "lucide-react";
+import { format } from "date-fns";
 import { cn } from "@/lib/cn.js";
 import type { Editor, Range } from "@tiptap/core";
 import { compressImage } from "./extensions/image-utils.js";
@@ -53,21 +56,21 @@ export const SLASH_ITEMS: SlashCommandItem[] = [
       editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run(),
   },
   {
-    title: "Bullet List",
+    title: "Bullet list",
     description: "Unordered list",
     icon: List,
     command: ({ editor, range }) =>
       editor.chain().focus().deleteRange(range).toggleBulletList().run(),
   },
   {
-    title: "Numbered List",
+    title: "Numbered list",
     description: "Ordered list",
     icon: ListOrdered,
     command: ({ editor, range }) =>
       editor.chain().focus().deleteRange(range).toggleOrderedList().run(),
   },
   {
-    title: "Task List",
+    title: "Task list",
     description: "Checklist with checkboxes",
     icon: ListChecks,
     command: ({ editor, range }) =>
@@ -81,7 +84,7 @@ export const SLASH_ITEMS: SlashCommandItem[] = [
       editor.chain().focus().deleteRange(range).toggleBlockquote().run(),
   },
   {
-    title: "Code Block",
+    title: "Code block",
     description: "Code snippet",
     icon: Code2,
     command: ({ editor, range }) =>
@@ -112,27 +115,31 @@ export const SLASH_ITEMS: SlashCommandItem[] = [
       input.accept = "image/*";
       input.onchange = async () => {
         const file = input.files?.[0];
-        if (file) {
+        if (!file) return;
+        try {
           const src = await compressImage(file, 1200);
-          editor.chain().focus().setImage({ src }).run();
+          if (!editor.isDestroyed) editor.chain().focus().setImage({ src }).run();
+        } catch {
+          /* unreadable image — nothing to insert */
         }
       };
       input.click();
     },
   },
   {
-    title: "Today's Date",
-    description: "Insert today's date",
+    title: "Today",
+    description: "Date chip that always shows today",
     icon: CalendarDays,
     command: ({ editor, range }) =>
       editor.chain().focus().deleteRange(range).insertDateChip().run(),
   },
   {
-    title: "Pick Date",
-    description: "Insert a date chip — click it to choose a date",
-    icon: CalendarDays,
+    title: "Date",
+    description: "Fixed date chip — click it to pick a day",
+    icon: CalendarClock,
+    // A fixed ISO date (not the live "today" chip) so the picked day sticks.
     command: ({ editor, range }) =>
-      editor.chain().focus().deleteRange(range).insertDateChip().run(),
+      editor.chain().focus().deleteRange(range).insertDateChip(format(new Date(), "yyyy-MM-dd")).run(),
   },
 ];
 
@@ -150,10 +157,17 @@ export const SlashCommandMenu = forwardRef<
   SlashCommandMenuProps
 >(function SlashCommandMenu({ items, command }, ref) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelectedIndex(0);
   }, [items]);
+
+  // Keep the keyboard-selected row visible inside the scrolling list.
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex]);
 
   const selectItem = useCallback(
     (index: number) => {
@@ -165,6 +179,8 @@ export const SlashCommandMenu = forwardRef<
 
   useImperativeHandle(ref, () => ({
     onKeyDown: ({ event }: { event: KeyboardEvent }) => {
+      // Nothing matches: let Enter/arrows behave normally in the editor.
+      if (items.length === 0) return false;
       if (event.key === "ArrowUp") {
         setSelectedIndex((i) => (i + items.length - 1) % items.length);
         return true;
@@ -183,19 +199,31 @@ export const SlashCommandMenu = forwardRef<
 
   if (items.length === 0) {
     return (
-      <div className="bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-3 min-w-[200px]">
-        <p className="text-xs text-surface-500">No matching commands</p>
+      <div className="bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-3 min-w-[200px]">
+        <p className="text-sm text-surface-500">No matching commands</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-surface-850 border border-surface-700/50 rounded-xl shadow-2xl p-1.5 min-w-[220px] max-h-[300px] overflow-auto">
+    <div
+      ref={listRef}
+      role="listbox"
+      aria-label="Insert block"
+      className="bg-surface-850 border border-surface-700/50 rounded-lg shadow-md shadow-black/30 p-1.5 min-w-[220px] max-h-[300px] overflow-auto"
+    >
       {items.map((item, index) => {
         const Icon = item.icon;
         return (
           <button
             key={item.title}
+            type="button"
+            role="option"
+            aria-selected={index === selectedIndex}
+            data-index={index}
+            // Keep focus in the editor so the suggestion stays active.
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setSelectedIndex(index)}
             onClick={() => selectItem(index)}
             className={cn(
               "flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer",
@@ -216,7 +244,7 @@ export const SlashCommandMenu = forwardRef<
             </div>
             <div className="min-w-0">
               <p className="text-sm font-medium truncate">{item.title}</p>
-              <p className="text-xs text-surface-600 truncate">
+              <p className="text-xs text-surface-500 truncate">
                 {item.description}
               </p>
             </div>

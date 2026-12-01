@@ -50,10 +50,13 @@ export class AirNowConnector extends BaseConnector {
     const lat = parseFloat(options.latitude as string);
     const lon = parseFloat(options.longitude as string);
     const locationName = (options.locationName as string) || "";
-    const mode = (options.mode as string) ?? "current";
+    const mode = options.mode === "forecast" ? "forecast" : "current";
 
-    if (isNaN(lat) || isNaN(lon)) {
-      return this.error("CONFIG_INVALID", "Valid latitude and longitude are required");
+    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return this.error(
+        "CONFIG_INVALID",
+        "Enter a latitude between -90 and 90 and a longitude between -180 and 180 in Connectors.",
+      );
     }
     if (!credential.apiKey) {
       return this.error("AUTH_EXPIRED", "API key is required");
@@ -64,9 +67,15 @@ export class AirNowConnector extends BaseConnector {
         ? "https://www.airnowapi.org/aq/forecast/latLong/"
         : "https://www.airnowapi.org/aq/observation/latLong/current/";
 
-      const url = `${baseUrl}?format=application/json&latitude=${lat}&longitude=${lon}&API_KEY=${credential.apiKey}`;
+      const url = `${baseUrl}?format=application/json&latitude=${lat}&longitude=${lon}&API_KEY=${encodeURIComponent(credential.apiKey)}`;
 
       const res = await fetch(url);
+      if (res.status === 401 || res.status === 403) {
+        return this.error("AUTH_EXPIRED", `HTTP ${res.status}: ${res.statusText}`);
+      }
+      if (res.status === 429) {
+        return this.error("RATE_LIMITED", "Rate limit exceeded");
+      }
       if (!res.ok) {
         return this.error("API_ERROR", `HTTP ${res.status}: ${res.statusText}`);
       }
@@ -78,7 +87,8 @@ export class AirNowConnector extends BaseConnector {
       }
 
       const records = json.map((entry) => ({
-        dateObserved: entry.DateObserved ?? entry.DateForecast ?? "",
+        // AirNow pads dates with a trailing space ("2026-11-30 ")
+        dateObserved: String(entry.DateObserved ?? entry.DateForecast ?? "").trim(),
         location: locationName || entry.ReportingArea || "",
         reportingArea: entry.ReportingArea ?? "",
         stateCode: entry.StateCode ?? "",

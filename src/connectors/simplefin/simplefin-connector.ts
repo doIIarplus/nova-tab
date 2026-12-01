@@ -1,4 +1,4 @@
-import { BaseConnector } from "@/connectors/base-connector.js";
+import { BaseConnector, intOption } from "@/connectors/base-connector.js";
 import type {
   ConnectorManifest,
   FetchResult,
@@ -54,7 +54,9 @@ export class SimplefinConnector extends BaseConnector {
       pending: { type: "boolean", label: "Pending" },
     },
     defaultRefreshIntervalMs: 3_600_000, // 1 hour
-    minRefreshIntervalMs: 1_800_000,     // 30 min
+    // SimpleFIN Bridge allows ~24 requests per access token per day; faster
+    // refreshes exhaust the quota and lock the connection until tomorrow.
+    minRefreshIntervalMs: 3_600_000,
   };
 
   async fetch(
@@ -81,7 +83,7 @@ export class SimplefinConnector extends BaseConnector {
       };
     }
 
-    const transactionDays = (options.transactionDays as number) ?? 30;
+    const transactionDays = intOption(options.transactionDays, 30, 1, 365);
 
     try {
       // Always request transactions so we get both balances + transactions in one call
@@ -115,16 +117,28 @@ export class SimplefinConnector extends BaseConnector {
         accounts?: any[];
       };
 
-      if (data.errors?.length) {
+      const accounts = data.accounts ?? [];
+
+      // SimpleFIN reports per-institution problems ("reauthenticate with
+      // Chase") in `errors` *alongside* the accounts that did sync. Only fail
+      // when nothing came back; otherwise keep the good accounts rather than
+      // blanking every balance because one bank needs attention.
+      if (data.errors?.length && accounts.length === 0) {
+        const quota = data.errors.some((e) => /limit|quota|too many/i.test(e));
         return {
           success: false,
           data: this.emptyDataset(),
-          error: { code: "API_ERROR", message: data.errors.join("; ") },
+          error: {
+            code: quota ? "RATE_LIMITED" : "API_ERROR",
+            message: `SimpleFIN: ${data.errors.join(" ")}`.slice(0, 200),
+            ...(quota ? { retryAfterMs: 6 * 3_600_000 } : {}),
+          },
           metadata: { fetchedAt: Date.now(), recordCount: 0, truncated: false },
         };
       }
-
-      const accounts = data.accounts ?? [];
+      if (data.errors?.length) {
+        console.warn("[Nova Tab] SimpleFIN partial sync:", data.errors.join(" "));
+      }
       const records: any[] = [];
 
       // One balance record per account
